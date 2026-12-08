@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { soundEngine } from './game/audio';
 import { FootballEngine } from './game/engine';
 import { InputManager } from './game/input';
-import { CameraPreset, ThreeSceneController } from './game/three/SceneController';
+import { CameraPreset, QualityPreset, ThreeSceneController } from './game/three/SceneController';
 import { HudSnapshot, MatchConfig, TEAM_PRESETS } from './game/types';
 import { FullTimeModal, GoalOverlay, PauseModal } from './components/Overlays';
 import { ScoreboardHUD } from './components/ScoreboardHUD';
@@ -25,7 +25,11 @@ export default function App() {
   }
 
   const [webglError, setWebglError] = useState(false);
+  const [quality, setQuality] = useState<QualityPreset>('lite');
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('broadcast');
+  const cameraPresetRef = useRef<CameraPreset>('broadcast');
+  cameraPresetRef.current = cameraPreset;
+
   const [config, setConfig] = useState<MatchConfig>({
     homeTeamId: 'celeste',
     awayTeamId: 'laranja',
@@ -65,6 +69,11 @@ export default function App() {
     if (engineRef.current && engineRef.current.phase === 'TITLE') {
       engineRef.current.setupMatch(next, false);
     }
+  }, []);
+
+  const handleChangeQuality = useCallback((next: QualityPreset) => {
+    setQuality(next);
+    soundEngine.playUiTick();
   }, []);
 
   const handleStartMatch = useCallback(() => {
@@ -122,7 +131,8 @@ export default function App() {
 
     let ctrl: ThreeSceneController;
     try {
-      ctrl = new ThreeSceneController(container, engine, () => setWebglError(true));
+      ctrl = new ThreeSceneController(container, engine, quality, () => setWebglError(true));
+      ctrl.cameraPreset = cameraPresetRef.current;
       sceneCtrlRef.current = ctrl;
     } catch {
       setWebglError(true);
@@ -220,9 +230,15 @@ export default function App() {
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       window.removeEventListener('resize', handleResize);
-      inputManager.destroy();
       ctrl.dispose();
       sceneCtrlRef.current = null;
+    };
+  }, [quality]);
+
+  useEffect(() => {
+    const inputManager = inputRef.current;
+    return () => {
+      inputManager?.destroy();
     };
   }, []);
 
@@ -254,6 +270,8 @@ export default function App() {
           controllerName={hud.controllerName}
           muted={hud.muted}
           onToggleMute={handleToggleMute}
+          quality={quality}
+          onChangeQuality={handleChangeQuality}
         />
       )}
 

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Gamepad2, Keyboard, Play, Volume2, VolumeX } from 'lucide-react';
+import { QualityPreset } from '../game/three/SceneController';
 import { Difficulty, MatchConfig, TEAM_PRESETS } from '../game/types';
 import { PlayerPortrait } from './PlayerPortrait';
 
@@ -11,6 +12,8 @@ interface TitleScreenProps {
   controllerName: string;
   muted: boolean;
   onToggleMute: () => void;
+  quality: QualityPreset;
+  onChangeQuality: (next: QualityPreset) => void;
 }
 
 const DURATIONS = [
@@ -33,6 +36,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   controllerName,
   muted,
   onToggleMute,
+  quality,
+  onChangeQuality,
 }) => {
   const homeTeam = TEAM_PRESETS.find((t) => t.id === config.homeTeamId) ?? TEAM_PRESETS[0];
   const awayTeam = TEAM_PRESETS.find((t) => t.id === config.awayTeamId) ?? TEAM_PRESETS[1];
@@ -236,6 +241,40 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       );
                     })}
                   </div>
+                </div>
+              </div>
+
+              {/* 3D Performance Mode */}
+              <div className="rounded-2xl bg-slate-900/65 border border-white/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <span className="block text-xs font-bold text-slate-200">Desempenho 3D</span>
+                  <span className="text-[11px] text-slate-400">
+                    Modo Leve reduz sombras e resolução para rodar liso em PC fraco
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onChangeQuality('lite')}
+                    className={`py-1.5 px-3 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      quality === 'lite'
+                        ? 'bg-emerald-400 text-slate-950'
+                        : 'bg-white/5 text-slate-300 hover:bg-white/15'
+                    }`}
+                  >
+                    PC Fraco (Leve)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeQuality('high')}
+                    className={`py-1.5 px-3 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      quality === 'high'
+                        ? 'bg-sky-400 text-slate-950'
+                        : 'bg-white/5 text-slate-300 hover:bg-white/15'
+                    }`}
+                  >
+                    Qualidade Alta
+                  </button>
                 </div>
               </div>
             </div>

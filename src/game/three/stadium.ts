@@ -21,17 +21,59 @@ export interface StadiumRig {
 const _dummy = new THREE.Object3D();
 const _color = new THREE.Color();
 
-export function buildStadium(spectators: Spectator[], maxAnisotropy: number, enableShadows: boolean): StadiumRig {
+function makeMat(
+  lite: boolean,
+  opts: {
+    color?: THREE.ColorRepresentation;
+    map?: THREE.Texture;
+    emissive?: THREE.ColorRepresentation;
+    emissiveIntensity?: number;
+    transparent?: boolean;
+    opacity?: number;
+    side?: THREE.Side;
+    depthWrite?: boolean;
+    roughness?: number;
+    metalness?: number;
+  }
+): THREE.Material {
+  if (lite) {
+    return new THREE.MeshLambertMaterial({
+      color: opts.color ?? 0xffffff,
+      map: opts.map,
+      emissive: opts.emissive,
+      emissiveIntensity: opts.emissiveIntensity,
+      transparent: opts.transparent,
+      opacity: opts.opacity,
+      side: opts.side,
+      depthWrite: opts.depthWrite,
+    });
+  }
+  return new THREE.MeshStandardMaterial({
+    color: opts.color ?? 0xffffff,
+    map: opts.map,
+    emissive: opts.emissive,
+    emissiveIntensity: opts.emissiveIntensity,
+    transparent: opts.transparent,
+    opacity: opts.opacity,
+    side: opts.side,
+    depthWrite: opts.depthWrite,
+    roughness: opts.roughness ?? 0.7,
+    metalness: opts.metalness ?? 0.05,
+  });
+}
+
+export function buildStadium(
+  spectators: Spectator[],
+  maxAnisotropy: number,
+  enableShadows: boolean,
+  lite = true
+): StadiumRig {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
 
-  // 1. Extended outdoor park ground so stadium sits naturally in a vibrant world (no floating void!)
-  const outerGeo = new THREE.PlaneGeometry(260, 260);
-  const outerMat = new THREE.MeshStandardMaterial({
-    color: '#347A3A',
-    roughness: 0.95,
-    metalness: 0.0,
-  });
+  // 1. Extended outdoor park ground
+  const outerGeo = new THREE.PlaneGeometry(240, 240);
+  const outerMat = makeMat(lite, { color: '#347A3A', roughness: 0.95, metalness: 0.0 });
   const outerGround = new THREE.Mesh(outerGeo, outerMat);
   outerGround.rotation.x = -Math.PI / 2;
   outerGround.position.y = -0.04;
@@ -39,13 +81,8 @@ export function buildStadium(spectators: Spectator[], maxAnisotropy: number, ena
   group.add(outerGround);
   disposables.push(outerGeo, outerMat);
 
-  // Subtle concentric outer park track / stadium apron
   const apronGeo = new THREE.PlaneGeometry(82, 50);
-  const apronMat = new THREE.MeshStandardMaterial({
-    color: '#475569',
-    roughness: 0.85,
-    metalness: 0.05,
-  });
+  const apronMat = makeMat(lite, { color: '#475569', roughness: 0.85, metalness: 0.05 });
   const apron = new THREE.Mesh(apronGeo, apronMat);
   apron.rotation.x = -Math.PI / 2;
   apron.position.y = -0.02;
@@ -53,17 +90,12 @@ export function buildStadium(spectators: Spectator[], maxAnisotropy: number, ena
   group.add(apron);
   disposables.push(apronGeo, apronMat);
 
-  // 2. Playable 3D Pitch with procedural CanvasTexture
-  // Texture has 110px X pad and 64px Y pad on 2048x1024 -> playable ratio = 1828/2048 X, 896/1024 Y
+  // 2. Playable 3D Pitch
   const pitchTexW = HALF_W * 2 * (2048 / 1828);
   const pitchTexD = HALF_D * 2 * (1024 / 896);
-  const pitchTex = createPitchTexture(maxAnisotropy);
+  const pitchTex = createPitchTexture(maxAnisotropy, lite);
   const pitchGeo = new THREE.PlaneGeometry(pitchTexW, pitchTexD);
-  const pitchMat = new THREE.MeshStandardMaterial({
-    map: pitchTex,
-    roughness: 0.88,
-    metalness: 0.0,
-  });
+  const pitchMat = makeMat(lite, { map: pitchTex, roughness: 0.88, metalness: 0.0 });
   const pitchMesh = new THREE.Mesh(pitchGeo, pitchMat);
   pitchMesh.rotation.x = -Math.PI / 2;
   pitchMesh.position.y = 0;
@@ -71,7 +103,7 @@ export function buildStadium(spectators: Spectator[], maxAnisotropy: number, ena
   group.add(pitchMesh);
   disposables.push(pitchTex, pitchGeo, pitchMat);
 
-  // 3. 3D Advertising Boards along North touchline & side corners
+  // 3. 3D Advertising Boards along North touchline
   const boardConfigs = [
     { label: 'FUTEBOL 5v5', bg: '#0F172A', fg: '#FACC15' },
     { label: 'ARENA CARTOON', bg: '#DC2626', fg: '#FFFFFF' },
@@ -86,8 +118,8 @@ export function buildStadium(spectators: Spectator[], maxAnisotropy: number, ena
   disposables.push(boardGeo);
 
   boardConfigs.forEach((b, i) => {
-    const tex = createAdBoardTexture(b.label, b.bg, b.fg, maxAnisotropy);
-    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45, metalness: 0.1 });
+    const tex = createAdBoardTexture(b.label, b.bg, b.fg, maxAnisotropy, lite);
+    const mat = makeMat(lite, { map: tex, roughness: 0.45, metalness: 0.1 });
     const mesh = new THREE.Mesh(boardGeo, mat);
     mesh.position.set(-HALF_W + boardW * (i + 0.5), 0.675, -HALF_D - 1.5);
     mesh.castShadow = enableShadows;
@@ -96,21 +128,20 @@ export function buildStadium(spectators: Spectator[], maxAnisotropy: number, ena
     disposables.push(tex, mat);
   });
 
-  // Low cushioned boundary rails along bottom/sides so ball bounces feel physical
-  const railMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.5, metalness: 0.25 });
+  const railMat = makeMat(lite, { color: '#1E293B', roughness: 0.5, metalness: 0.25 });
   const sideRailGeo = new THREE.BoxGeometry(HALF_W * 2 + 3.2, 0.45, 0.22);
   const southRail = new THREE.Mesh(sideRailGeo, railMat);
   southRail.position.set(0, 0.225, HALF_D + 1.35);
   group.add(southRail);
   disposables.push(railMat, sideRailGeo);
 
-  // 4. Tiered Stadium Grandstands (North + East + West)
-  const concreteMat = new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.82, metalness: 0.05 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: '#1D4ED8', roughness: 0.45, metalness: 0.2 });
+  // 4. Tiered Stadium Grandstands
+  const concreteMat = makeMat(lite, { color: '#CBD5E1', roughness: 0.82, metalness: 0.05 });
+  const trimMat = makeMat(lite, { color: '#1D4ED8', roughness: 0.45, metalness: 0.2 });
   disposables.push(concreteMat, trimMat);
 
-  // North Stand tiers
-  for (let tier = 0; tier < 4; tier++) {
+  const northTiers = lite ? 3 : 4;
+  for (let tier = 0; tier < northTiers; tier++) {
     const stepGeo = new THREE.BoxGeometry(74, 1.35, 2.4);
     const step = new THREE.Mesh(stepGeo, concreteMat);
     step.position.set(0, 0.65 + tier * 1.1, -HALF_D - 3.6 - tier * 2.1);
@@ -119,15 +150,14 @@ export function buildStadium(spectators: Spectator[], maxAnisotropy: number, ena
     group.add(step);
     disposables.push(stepGeo);
   }
-  const northWallGeo = new THREE.BoxGeometry(74, 5.8, 0.8);
+  const northWallGeo = new THREE.BoxGeometry(74, 5.2, 0.8);
   const northWall = new THREE.Mesh(northWallGeo, trimMat);
-  northWall.position.set(0, 2.9, -HALF_D - 11.4);
+  northWall.position.set(0, 2.6, -HALF_D - 3.6 - northTiers * 2.1);
   group.add(northWall);
   disposables.push(northWallGeo);
 
-  // East & West Stands behind goals
   [-1, 1].forEach((side) => {
-    for (let tier = 0; tier < 3; tier++) {
+    for (let tier = 0; tier < 2; tier++) {
       const endGeo = new THREE.BoxGeometry(2.2, 1.35, 42);
       const endStep = new THREE.Mesh(endGeo, concreteMat);
       endStep.position.set(side * (HALF_W + 5.2 + tier * 2.1), 0.65 + tier * 1.1, 0);
@@ -135,22 +165,22 @@ export function buildStadium(spectators: Spectator[], maxAnisotropy: number, ena
       group.add(endStep);
       disposables.push(endGeo);
     }
-    const backWallGeo = new THREE.BoxGeometry(0.8, 4.8, 42);
+    const backWallGeo = new THREE.BoxGeometry(0.8, 4.2, 42);
     const backWall = new THREE.Mesh(backWallGeo, trimMat);
-    backWall.position.set(side * (HALF_W + 10.6), 2.4, 0);
+    backWall.position.set(side * (HALF_W + 9.0), 2.1, 0);
     group.add(backWall);
     disposables.push(backWallGeo);
   });
 
   // 5. 4 Stadium Floodlight Towers
-  const poleMat = new THREE.MeshStandardMaterial({ color: '#94A3B8', roughness: 0.35, metalness: 0.7 });
-  const lampMat = new THREE.MeshStandardMaterial({
+  const poleMat = makeMat(lite, { color: '#94A3B8', roughness: 0.35, metalness: 0.7 });
+  const lampMat = makeMat(lite, {
     color: '#FFFFFF',
     emissive: '#FEF9C3',
-    emissiveIntensity: 1.4,
+    emissiveIntensity: 1.2,
     roughness: 0.2,
   });
-  const poleGeo = new THREE.CylinderGeometry(0.32, 0.48, 17, 10);
+  const poleGeo = new THREE.CylinderGeometry(0.32, 0.48, 17, lite ? 6 : 10);
   const headGeo = new THREE.BoxGeometry(3.4, 1.8, 0.6);
   disposables.push(poleMat, lampMat, poleGeo, headGeo);
 
@@ -176,9 +206,9 @@ export function buildStadium(spectators: Spectator[], maxAnisotropy: number, ena
   });
 
   // 6. Left & Right 3D Goals with Mesh Nets
-  const netTex = createGoalNetTexture(maxAnisotropy);
-  const postMat = new THREE.MeshStandardMaterial({ color: '#F8FAFC', roughness: 0.3, metalness: 0.25 });
-  const netMat = new THREE.MeshStandardMaterial({
+  const netTex = createGoalNetTexture(maxAnisotropy, lite);
+  const postMat = makeMat(lite, { color: '#F8FAFC', roughness: 0.3, metalness: 0.25 });
+  const netMat = makeMat(lite, {
     map: netTex,
     transparent: true,
     opacity: 0.85,
@@ -188,15 +218,15 @@ export function buildStadium(spectators: Spectator[], maxAnisotropy: number, ena
   });
   disposables.push(netTex, postMat, netMat);
 
-  const leftGoalNetGroup = buildGoal('left', postMat, netMat, enableShadows, disposables);
-  const rightGoalNetGroup = buildGoal('right', postMat, netMat, enableShadows, disposables);
+  const leftGoalNetGroup = buildGoal('left', postMat, netMat, enableShadows, lite, disposables);
+  const rightGoalNetGroup = buildGoal('right', postMat, netMat, enableShadows, lite, disposables);
   group.add(leftGoalNetGroup.parent!);
   group.add(rightGoalNetGroup.parent!);
 
   // 7. 4 Corner Flags
-  const flagPoleGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.5, 8);
+  const flagPoleGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.5, 6);
   const flagClothGeo = new THREE.ConeGeometry(0.32, 0.58, 3);
-  const flagMat = new THREE.MeshStandardMaterial({ color: '#EF4444', roughness: 0.55 });
+  const flagMat = makeMat(lite, { color: '#EF4444', roughness: 0.55 });
   const cornerFlags: THREE.Mesh[] = [];
   disposables.push(flagPoleGeo, flagClothGeo, flagMat);
 
@@ -217,14 +247,17 @@ export function buildStadium(spectators: Spectator[], maxAnisotropy: number, ena
     cornerFlags.push(cloth);
   });
 
-  // 8. Instanced 3D Crowd in the stands (240+ spectators with minimal draw calls!)
+  // 8. Instanced 3D Crowd (lighter count & low-poly segments on lite mode)
   const crowdCoords: Array<{ x: number; y: number; z: number; phase: number; shirt: string; skin: string }> = [];
-  // North stand spectators (3 rows)
-  for (let row = 0; row < 3; row++) {
-    for (let i = 0; i < 42; i++) {
+  const northCrowdRows = lite ? 2 : 3;
+  const northStep = lite ? 2.4 : 1.62;
+  const northCols = lite ? 28 : 42;
+
+  for (let row = 0; row < northCrowdRows; row++) {
+    for (let i = 0; i < northCols; i++) {
       const s = spectators[(i + row * 17) % spectators.length];
       crowdCoords.push({
-        x: -33 + i * 1.62 + (row % 2) * 0.65,
+        x: -33 + i * northStep + (row % 2) * 0.7,
         y: 1.45 + row * 1.1,
         z: -HALF_D - 3.6 - row * 2.1,
         phase: (i * 0.55 + row * 1.2) % (Math.PI * 2),
@@ -233,15 +266,17 @@ export function buildStadium(spectators: Spectator[], maxAnisotropy: number, ena
       });
     }
   }
-  // Side stand spectators
+
+  const sideCols = lite ? 12 : 22;
+  const sideStep = lite ? 3.0 : 1.62;
   [-1, 1].forEach((side) => {
-    for (let row = 0; row < 2; row++) {
-      for (let i = 0; i < 22; i++) {
+    for (let row = 0; row < (lite ? 1 : 2); row++) {
+      for (let i = 0; i < sideCols; i++) {
         const s = spectators[(i * 3 + row * 11) % spectators.length];
         crowdCoords.push({
           x: side * (HALF_W + 5.2 + row * 2.1),
           y: 1.45 + row * 1.1,
-          z: -17 + i * 1.62,
+          z: -16.5 + i * sideStep,
           phase: (i * 0.7 + row) % (Math.PI * 2),
           shirt: s.shirtColor,
           skin: s.skinColor,
@@ -251,10 +286,10 @@ export function buildStadium(spectators: Spectator[], maxAnisotropy: number, ena
   });
 
   const count = crowdCoords.length;
-  const bodyGeo = new THREE.CylinderGeometry(0.28, 0.34, 0.72, 8);
-  const headGeo2 = new THREE.SphereGeometry(0.27, 10, 10);
-  const crowdBodyMat = new THREE.MeshStandardMaterial({ roughness: 0.65, metalness: 0.0 });
-  const crowdHeadMat = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.0 });
+  const bodyGeo = new THREE.CylinderGeometry(0.28, 0.34, 0.72, lite ? 6 : 8);
+  const headGeo2 = new THREE.SphereGeometry(0.27, lite ? 6 : 10, lite ? 5 : 8);
+  const crowdBodyMat = makeMat(lite, { roughness: 0.65, metalness: 0.0 });
+  const crowdHeadMat = makeMat(lite, { roughness: 0.55, metalness: 0.0 });
 
   const crowdBodies = new THREE.InstancedMesh(bodyGeo, crowdBodyMat, count);
   const crowdHeads = new THREE.InstancedMesh(headGeo2, crowdHeadMat, count);
@@ -305,6 +340,7 @@ function buildGoal(
   postMat: THREE.Material,
   netMat: THREE.Material,
   enableShadows: boolean,
+  lite: boolean,
   disposables: Array<{ dispose: () => void }>
 ): THREE.Group {
   const goalRoot = new THREE.Group();
@@ -312,13 +348,13 @@ function buildGoal(
   const xPos = side === 'left' ? -HALF_W : HALF_W;
   goalRoot.position.set(xPos, 0, 0);
 
-  const halfSpan = GOAL_HALF_H * WORLD_SCALE; // 4.6m
-  const goalH = GOAL_HEIGHT * WORLD_SCALE; // 4.1m
-  const goalD = GOAL_DEPTH * WORLD_SCALE; // 2.6m
+  const halfSpan = GOAL_HALF_H * WORLD_SCALE;
+  const goalH = GOAL_HEIGHT * WORLD_SCALE;
+  const goalD = GOAL_DEPTH * WORLD_SCALE;
   const r = 0.13;
+  const segs = lite ? 8 : 12;
 
-  // Front posts & crossbar
-  const postGeo = new THREE.CylinderGeometry(r, r, goalH, 12);
+  const postGeo = new THREE.CylinderGeometry(r, r, goalH, segs);
   const topPost = new THREE.Mesh(postGeo, postMat);
   topPost.position.set(0, goalH / 2, -halfSpan);
   topPost.castShadow = enableShadows;
@@ -329,18 +365,17 @@ function buildGoal(
   botPost.castShadow = enableShadows;
   goalRoot.add(botPost);
 
-  const crossGeo = new THREE.CylinderGeometry(r, r, halfSpan * 2 + r * 2, 12);
+  const crossGeo = new THREE.CylinderGeometry(r, r, halfSpan * 2 + r * 2, segs);
   const crossbar = new THREE.Mesh(crossGeo, postMat);
   crossbar.rotation.x = Math.PI / 2;
   crossbar.position.set(0, goalH, 0);
   crossbar.castShadow = enableShadows;
   goalRoot.add(crossbar);
 
-  // Net & back frame group (pivoted at front goal line so it wobbles cleanly on goal!)
   const netGroup = new THREE.Group();
   goalRoot.add(netGroup);
 
-  const backPostGeo = new THREE.CylinderGeometry(r * 0.72, r * 0.72, goalH, 10);
+  const backPostGeo = new THREE.CylinderGeometry(r * 0.72, r * 0.72, goalH, 6);
   const bTop = new THREE.Mesh(backPostGeo, postMat);
   bTop.position.set(dir * goalD, goalH / 2, -halfSpan);
   netGroup.add(bTop);
@@ -348,7 +383,7 @@ function buildGoal(
   bBot.position.set(dir * goalD, goalH / 2, halfSpan);
   netGroup.add(bBot);
 
-  const depthBarGeo = new THREE.CylinderGeometry(r * 0.72, r * 0.72, goalD, 10);
+  const depthBarGeo = new THREE.CylinderGeometry(r * 0.72, r * 0.72, goalD, 6);
   [
     [goalH, -halfSpan],
     [goalH, halfSpan],
@@ -361,7 +396,6 @@ function buildGoal(
     netGroup.add(bar);
   });
 
-  // Net mesh planes (back, roof, left side, right side)
   const backNetGeo = new THREE.PlaneGeometry(halfSpan * 2, goalH);
   const backNet = new THREE.Mesh(backNetGeo, netMat);
   backNet.position.set(dir * goalD, goalH / 2, 0);
@@ -388,19 +422,16 @@ function buildGoal(
 }
 
 export function animateStadium(rig: StadiumRig, time: number, isGoal: boolean, leftShake: number, rightShake: number) {
-  // Wobble goal nets when struck
   rig.leftGoalNetGroup.rotation.y = leftShake > 0 ? Math.sin(leftShake * 30) * 0.08 * leftShake : 0;
   rig.leftGoalNetGroup.scale.x = leftShake > 0 ? 1 + Math.sin(leftShake * 22) * 0.08 * leftShake : 1;
 
   rig.rightGoalNetGroup.rotation.y = rightShake > 0 ? Math.sin(rightShake * 30) * 0.08 * rightShake : 0;
   rig.rightGoalNetGroup.scale.x = rightShake > 0 ? 1 + Math.sin(rightShake * 22) * 0.08 * rightShake : 1;
 
-  // Wave corner flags
   rig.cornerFlags.forEach((flag, idx) => {
     flag.rotation.y = Math.sin(time * 4.5 + idx) * 0.28;
   });
 
-  // Bounce instanced 3D crowd
   const speed = isGoal ? 13.5 : 3.8;
   const amp = isGoal ? 0.48 : 0.11;
   const base = rig.crowdBaseTransforms;

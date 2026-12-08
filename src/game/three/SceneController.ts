@@ -6,6 +6,7 @@ import { StadiumRig, WORLD_SCALE, animateStadium, buildStadium } from './stadium
 import { createContactShadowTexture } from './textures';
 
 export type CameraPreset = 'broadcast' | 'close' | 'wide';
+export type QualityPreset = 'lite' | 'high';
 
 const _targetLook = new THREE.Vector3();
 const _targetPos = new THREE.Vector3();
@@ -29,6 +30,7 @@ function detectSoftwareWebGL(): boolean {
 
 export class ThreeSceneController {
   public readonly isSoftwareGl: boolean;
+  public readonly quality: QualityPreset;
   public readonly renderer: THREE.WebGLRenderer;
   public readonly scene: THREE.Scene;
   public readonly camera: THREE.PerspectiveCamera;
@@ -39,31 +41,42 @@ export class ThreeSceneController {
   private playerRigs = new Map<string, PlayerRig>();
   private playersGroup = new THREE.Group();
   private shadowTex: THREE.Texture;
-  private envRT: THREE.WebGLRenderTarget;
+  private envRT: THREE.WebGLRenderTarget | null = null;
 
-  // 3D Particle InstancedMesh pool
   private particleMesh: THREE.InstancedMesh;
   private particleGeo: THREE.BufferGeometry;
-  private particleMat: THREE.MeshStandardMaterial;
-  private readonly maxParticles = 140;
+  private particleMat: THREE.Material;
+  private readonly maxParticles: number;
 
   private lastTeamKey = '';
   private camLook = new THREE.Vector3(0, 0.8, 0);
   private disposed = false;
 
-  constructor(container: HTMLElement, engine: FootballEngine, onContextLost?: () => void) {
+  constructor(
+    container: HTMLElement,
+    engine: FootballEngine,
+    quality: QualityPreset = 'lite',
+    onContextLost?: () => void
+  ) {
     this.isSoftwareGl = detectSoftwareWebGL();
+    this.quality = quality;
+    const isLite = quality === 'lite';
+    const enableShadows = !isLite && !this.isSoftwareGl;
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
-      powerPreference: 'high-performance',
+      antialias: !isLite && !this.isSoftwareGl,
+      powerPreference: isLite ? 'default' : 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.setPixelRatio(
+      isLite || this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2)
+    );
+    this.renderer.shadowMap.enabled = enableShadows;
+    if (enableShadows) {
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
 
     this.renderer.domElement.style.display = 'block';
@@ -81,29 +94,31 @@ export class ThreeSceneController {
     this.scene = new THREE.Scene();
     const skyColor = new THREE.Color('#5CA8FF');
     this.scene.background = skyColor;
-    this.scene.fog = new THREE.Fog('#5CA8FF', 72, 175);
+    this.scene.fog = new THREE.Fog('#5CA8FF', 65, 155);
 
     const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(42, aspect, 0.5, 260);
+    this.camera = new THREE.PerspectiveCamera(42, aspect, 0.5, 165);
     this.camera.position.set(0, 21, 27);
     this.camera.lookAt(0, 0.8, 0);
 
-    // Studio procedural environment reflection map
-    const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
-    const roomEnv = new RoomEnvironment();
-    this.envRT = pmremGenerator.fromScene(roomEnv, 0.04);
-    this.scene.environment = this.envRT.texture;
-    roomEnv.dispose();
-    pmremGenerator.dispose();
+    // Only build studio PMREM environment in high quality mode (Lambert in lite mode doesn't need IBL!)
+    if (!isLite) {
+      const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+      const roomEnv = new RoomEnvironment();
+      this.envRT = pmremGenerator.fromScene(roomEnv, 0.04);
+      this.scene.environment = this.envRT.texture;
+      roomEnv.dispose();
+      pmremGenerator.dispose();
+    }
 
-    // Warm/Cool 3-point Outdoor Stadium Lighting Rig
-    const hemi = new THREE.HemisphereLight('#93C5FD', '#2E6F38', 0.85);
+    // Lighting rig: 2 fast lights in lite mode, 3-point + shadows in high mode
+    const hemi = new THREE.HemisphereLight('#A5D8FF', '#2E6F38', isLite ? 1.05 : 0.85);
     this.scene.add(hemi);
 
-    const sunLight = new THREE.DirectionalLight('#FFF7E0', 1.85);
+    const sunLight = new THREE.DirectionalLight('#FFF7E0', isLite ? 1.55 : 1.85);
     sunLight.position.set(24, 38, 22);
-    sunLight.castShadow = !this.isSoftwareGl;
-    if (sunLight.castShadow) {
+    sunLight.castShadow = enableShadows;
+    if (enableShadows) {
       sunLight.shadow.mapSize.width = 2048;
       sunLight.shadow.mapSize.height = 2048;
       sunLight.shadow.camera.near = 5;
@@ -117,25 +132,28 @@ export class ThreeSceneController {
     }
     this.scene.add(sunLight);
 
-    const rimLight = new THREE.DirectionalLight('#BAE6FD', 0.45);
-    rimLight.position.set(-22, 18, -26);
-    this.scene.add(rimLight);
+    if (!isLite) {
+      const rimLight = new THREE.DirectionalLight('#BAE6FD', 0.45);
+      rimLight.position.set(-22, 18, -26);
+      this.scene.add(rimLight);
+    }
 
-    // Stadium + Players + Ball
-    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
-    this.stadium = buildStadium(engine.spectators, maxAniso, !this.isSoftwareGl);
+    const maxAniso = isLite ? 1 : this.renderer.capabilities.getMaxAnisotropy();
+    this.stadium = buildStadium(engine.spectators, maxAniso, enableShadows, isLite);
     this.scene.add(this.stadium.group);
 
     this.scene.add(this.playersGroup);
 
     this.shadowTex = createContactShadowTexture();
-    this.ballRig = buildBallRig(maxAniso, !this.isSoftwareGl);
+    this.ballRig = buildBallRig(maxAniso, enableShadows, isLite);
     this.scene.add(this.ballRig.root);
     this.ballRig.trailMeshes.forEach((tm) => this.scene.add(tm));
 
-    // Pooled 3D particle system (turf dust + confetti)
+    this.maxParticles = isLite ? 64 : 140;
     this.particleGeo = new THREE.BoxGeometry(0.24, 0.14, 0.24);
-    this.particleMat = new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.05 });
+    this.particleMat = isLite
+      ? new THREE.MeshLambertMaterial()
+      : new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.05 });
     this.particleMesh = new THREE.InstancedMesh(this.particleGeo, this.particleMat, this.maxParticles);
     this.particleMesh.frustumCulled = false;
     this.particleMesh.count = 0;
@@ -168,9 +186,12 @@ export class ThreeSceneController {
     });
     this.playerRigs.clear();
 
+    const isLite = this.quality === 'lite';
+    const enableShadows = !isLite && !this.isSoftwareGl;
+
     for (const p of engine.players) {
       const team = p.team === 'home' ? engine.homeTeam : engine.awayTeam;
-      const rig = buildPlayerRig(p, team, this.shadowTex, !this.isSoftwareGl);
+      const rig = buildPlayerRig(p, team, this.shadowTex, enableShadows, isLite);
       this.playersGroup.add(rig.root);
       this.playerRigs.set(p.id, rig);
     }
@@ -190,10 +211,8 @@ export class ThreeSceneController {
       engine.netShakeRight
     );
 
-    // Camera choreography with smooth exponential damping
     this.updateCamera(engine, dt, time);
 
-    // Sync all 10 players
     for (const p of engine.players) {
       const rig = this.playerRigs.get(p.id);
       if (!rig) continue;
@@ -202,10 +221,8 @@ export class ThreeSceneController {
       syncPlayerRig(rig, p, isActive, charge, time, this.camera.quaternion);
     }
 
-    // Sync 3D rolling ball & trail
     syncBallRig(this.ballRig, engine.ball, dt);
 
-    // Sync 3D particles
     let pCount = 0;
     for (let i = 0; i < engine.particles.length && pCount < this.maxParticles; i++) {
       const pt = engine.particles[i];
@@ -238,7 +255,6 @@ export class ThreeSceneController {
 
   private updateCamera(engine: FootballEngine, dt: number, time: number) {
     if (engine.phase === 'TITLE') {
-      // Gentle scenic stadium orbit on title screen
       const orbitX = Math.sin(time * 0.22) * 14;
       const orbitZ = 25 + Math.cos(time * 0.18) * 3;
       _targetPos.set(orbitX, 17.5, orbitZ);
@@ -316,7 +332,7 @@ export class ThreeSceneController {
     this.shadowTex.dispose();
     this.particleGeo.dispose();
     this.particleMat.dispose();
-    this.envRT.dispose();
+    if (this.envRT) this.envRT.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement) {
       this.renderer.domElement.parentElement.removeChild(this.renderer.domElement);

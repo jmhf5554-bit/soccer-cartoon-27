@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BALL_RADIUS, PITCH_H, PITCH_W } from '../engine';
 import { Ball, HairStyle, Player, TeamPreset } from '../types';
-import { HALF_D, HALF_W, WORLD_SCALE } from './stadium';
+import { WORLD_SCALE } from './stadium';
 import { createContactShadowTexture, createNameplateTexture, createSoccerBallTexture } from './textures';
 
 export interface PlayerRig {
@@ -29,18 +29,47 @@ export interface BallRig {
   disposables: Array<{ dispose: () => void }>;
 }
 
+function makePlayerMat(
+  lite: boolean,
+  opts: {
+    color?: THREE.ColorRepresentation;
+    map?: THREE.Texture;
+    emissive?: THREE.ColorRepresentation;
+    emissiveIntensity?: number;
+    roughness?: number;
+    metalness?: number;
+  }
+): THREE.Material {
+  if (lite) {
+    return new THREE.MeshLambertMaterial({
+      color: opts.color ?? 0xffffff,
+      map: opts.map,
+      emissive: opts.emissive,
+      emissiveIntensity: opts.emissiveIntensity,
+    });
+  }
+  return new THREE.MeshStandardMaterial({
+    color: opts.color ?? 0xffffff,
+    map: opts.map,
+    emissive: opts.emissive,
+    emissiveIntensity: opts.emissiveIntensity,
+    roughness: opts.roughness ?? 0.6,
+    metalness: opts.metalness ?? 0.0,
+  });
+}
+
 function createJerseyNumberTexture(num: number, bg: string, fg: string): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
+  canvas.width = 64;
+  canvas.height = 64;
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillRect(0, 0, 64, 64);
   ctx.fillStyle = fg;
-  ctx.font = '800 68px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.font = '800 34px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(num), 64, 68);
+  ctx.fillText(String(num), 32, 34);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -50,7 +79,8 @@ export function buildPlayerRig(
   player: Player,
   team: TeamPreset,
   shadowTex: THREE.Texture,
-  enableShadows: boolean
+  enableShadows: boolean,
+  lite = true
 ): PlayerRig {
   const disposables: Array<{ dispose: () => void }> = [];
   const root = new THREE.Group();
@@ -58,19 +88,21 @@ export function buildPlayerRig(
   const isGK = player.role === 'GK';
   const jerseyHex = isGK ? team.gkPrimary : team.primary;
   const collarHex = isGK ? team.gkSecondary : team.secondary;
+  const seg = lite ? 8 : 12;
+  const sphereSegW = lite ? 10 : 16;
+  const sphereSegH = lite ? 8 : 14;
 
-  // Materials (varied roughness for crisp cartoon PBR read)
   const jerseyTex = createJerseyNumberTexture(player.number, jerseyHex, collarHex);
-  const jerseyMat = new THREE.MeshStandardMaterial({ map: jerseyTex, roughness: 0.65, metalness: 0.0 });
-  const jerseySolidMat = new THREE.MeshStandardMaterial({ color: jerseyHex, roughness: 0.65, metalness: 0.0 });
-  const collarMat = new THREE.MeshStandardMaterial({ color: collarHex, roughness: 0.5, metalness: 0.05 });
-  const shortsMat = new THREE.MeshStandardMaterial({ color: team.shorts, roughness: 0.72, metalness: 0.0 });
-  const socksMat = new THREE.MeshStandardMaterial({ color: team.socks, roughness: 0.68, metalness: 0.0 });
-  const bootMat = new THREE.MeshStandardMaterial({ color: '#181826', roughness: 0.35, metalness: 0.15 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: player.appearance.skin, roughness: 0.55, metalness: 0.0 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: player.appearance.hairColor, roughness: 0.8, metalness: 0.0 });
-  const whiteMat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.25, metalness: 0.0 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: '#181826', roughness: 0.2, metalness: 0.05 });
+  const jerseyMat = makePlayerMat(lite, { map: jerseyTex, roughness: 0.65 });
+  const jerseySolidMat = makePlayerMat(lite, { color: jerseyHex, roughness: 0.65 });
+  const collarMat = makePlayerMat(lite, { color: collarHex, roughness: 0.5 });
+  const shortsMat = makePlayerMat(lite, { color: team.shorts, roughness: 0.72 });
+  const socksMat = makePlayerMat(lite, { color: team.socks, roughness: 0.68 });
+  const bootMat = makePlayerMat(lite, { color: '#181826', roughness: 0.35 });
+  const skinMat = makePlayerMat(lite, { color: player.appearance.skin, roughness: 0.55 });
+  const hairMat = makePlayerMat(lite, { color: player.appearance.hairColor, roughness: 0.8 });
+  const whiteMat = makePlayerMat(lite, { color: '#FFFFFF', roughness: 0.25 });
+  const darkMat = makePlayerMat(lite, { color: '#181826', roughness: 0.2 });
 
   disposables.push(
     jerseyTex,
@@ -86,7 +118,7 @@ export function buildPlayerRig(
     darkMat
   );
 
-  // Contact shadow disc
+  // Contact shadow disc (gives crisp grounding even with shadowMap off!)
   const shadowGeo = new THREE.PlaneGeometry(1.75, 1.75);
   const shadowMat = new THREE.MeshBasicMaterial({
     map: shadowTex,
@@ -104,7 +136,7 @@ export function buildPlayerRig(
   disposables.push(shadowGeo, shadowMat);
 
   // Active player turf ring
-  const ringGeo = new THREE.RingGeometry(0.76, 0.98, 28);
+  const ringGeo = new THREE.RingGeometry(0.76, 0.98, lite ? 18 : 28);
   const ringMat = new THREE.MeshBasicMaterial({
     color: '#FACC15',
     side: THREE.DoubleSide,
@@ -119,7 +151,6 @@ export function buildPlayerRig(
   root.add(activeRing);
   disposables.push(ringGeo, ringMat);
 
-  // Body Pivot (handles bobbing, diving, and tackle lean)
   const bodyPivot = new THREE.Group();
   root.add(bodyPivot);
 
@@ -128,13 +159,13 @@ export function buildPlayerRig(
     const legPivot = new THREE.Group();
     legPivot.position.set(offsetX, 0.72, 0);
 
-    const shortLegGeo = new THREE.CylinderGeometry(0.16, 0.14, 0.26, 10);
+    const shortLegGeo = new THREE.CylinderGeometry(0.16, 0.14, 0.26, seg);
     const shortLeg = new THREE.Mesh(shortLegGeo, shortsMat);
     shortLeg.position.y = -0.12;
     shortLeg.castShadow = enableShadows;
     legPivot.add(shortLeg);
 
-    const sockGeo = new THREE.CylinderGeometry(0.11, 0.095, 0.36, 10);
+    const sockGeo = new THREE.CylinderGeometry(0.11, 0.095, 0.36, seg);
     const sock = new THREE.Mesh(sockGeo, socksMat);
     sock.position.y = -0.4;
     sock.castShadow = enableShadows;
@@ -163,15 +194,14 @@ export function buildPlayerRig(
   disposables.push(pelvisGeo);
 
   // --- TORSO JERSEY ---
-  const torsoGeo = new THREE.CylinderGeometry(0.36, 0.4, 0.76, 12);
+  const torsoGeo = new THREE.CylinderGeometry(0.36, 0.4, 0.76, seg);
   const torso = new THREE.Mesh(torsoGeo, jerseyMat);
   torso.position.y = 1.24;
   torso.rotation.y = -Math.PI / 2;
   torso.castShadow = enableShadows;
   bodyPivot.add(torso);
 
-  // White Collar Ring
-  const collarGeo = new THREE.TorusGeometry(0.21, 0.055, 8, 16);
+  const collarGeo = new THREE.TorusGeometry(0.21, 0.055, 6, lite ? 10 : 16);
   const collar = new THREE.Mesh(collarGeo, collarMat);
   collar.rotation.x = Math.PI / 2;
   collar.position.y = 1.62;
@@ -183,26 +213,26 @@ export function buildPlayerRig(
     const armPivot = new THREE.Group();
     armPivot.position.set(side * 0.46, 1.5, 0);
 
-    const sleeveGeo = new THREE.CylinderGeometry(0.13, 0.12, 0.24, 10);
+    const sleeveGeo = new THREE.CylinderGeometry(0.13, 0.12, 0.24, seg);
     const sleeve = new THREE.Mesh(sleeveGeo, jerseySolidMat);
     sleeve.position.y = -0.08;
     sleeve.rotation.z = side * 0.18;
     sleeve.castShadow = enableShadows;
     armPivot.add(sleeve);
 
-    const cuffGeo = new THREE.CylinderGeometry(0.125, 0.125, 0.05, 10);
+    const cuffGeo = new THREE.CylinderGeometry(0.125, 0.125, 0.05, seg);
     const cuff = new THREE.Mesh(cuffGeo, collarMat);
     cuff.position.y = -0.2;
     cuff.rotation.z = side * 0.18;
     armPivot.add(cuff);
 
-    const forearmGeo = new THREE.CylinderGeometry(0.095, 0.085, 0.34, 10);
+    const forearmGeo = new THREE.CylinderGeometry(0.095, 0.085, 0.34, seg);
     const forearm = new THREE.Mesh(forearmGeo, skinMat);
     forearm.position.set(side * 0.04, -0.36, 0);
     forearm.castShadow = enableShadows;
     armPivot.add(forearm);
 
-    const handGeo = new THREE.SphereGeometry(isGK ? 0.16 : 0.11, 10, 10);
+    const handGeo = new THREE.SphereGeometry(isGK ? 0.16 : 0.11, 6, 6);
     const hand = new THREE.Mesh(handGeo, isGK ? whiteMat : skinMat);
     hand.position.set(side * 0.06, -0.54, 0);
     armPivot.add(hand);
@@ -220,15 +250,14 @@ export function buildPlayerRig(
   headGroup.position.set(0, 2.15, 0);
   bodyPivot.add(headGroup);
 
-  const headGeo = new THREE.SphereGeometry(0.54, 18, 16);
+  const headGeo = new THREE.SphereGeometry(0.54, sphereSegW, sphereSegH);
   const headMesh = new THREE.Mesh(headGeo, skinMat);
   headMesh.scale.set(1.0, 1.04, 0.96);
   headMesh.castShadow = enableShadows;
   headGroup.add(headMesh);
   disposables.push(headGeo);
 
-  // Ears
-  const earGeo = new THREE.SphereGeometry(0.11, 8, 8);
+  const earGeo = new THREE.SphereGeometry(0.11, 6, 5);
   [-1, 1].forEach((side) => {
     const ear = new THREE.Mesh(earGeo, skinMat);
     ear.position.set(side * 0.52, -0.02, 0);
@@ -236,12 +265,10 @@ export function buildPlayerRig(
   });
   disposables.push(earGeo);
 
-  // Expressive Eyes (+Z is forward)
-  const eyeWhiteGeo = new THREE.SphereGeometry(0.11, 10, 10);
-  const pupilGeo = new THREE.SphereGeometry(0.068, 10, 10);
-  const sparkleGeo = new THREE.SphereGeometry(0.025, 6, 6);
+  const eyeWhiteGeo = new THREE.SphereGeometry(0.11, 6, 6);
+  const pupilGeo = new THREE.SphereGeometry(0.068, 6, 6);
   const browGeo = new THREE.BoxGeometry(0.19, 0.055, 0.06);
-  disposables.push(eyeWhiteGeo, pupilGeo, sparkleGeo, browGeo);
+  disposables.push(eyeWhiteGeo, pupilGeo, browGeo);
 
   [-1, 1].forEach((side) => {
     const ew = new THREE.Mesh(eyeWhiteGeo, whiteMat);
@@ -253,32 +280,26 @@ export function buildPlayerRig(
     pupil.position.set(side * 0.16, 0.03, 0.51);
     headGroup.add(pupil);
 
-    const sparkle = new THREE.Mesh(sparkleGeo, whiteMat);
-    sparkle.position.set(side * 0.14 - 0.02, 0.065, 0.56);
-    headGroup.add(sparkle);
-
     const brow = new THREE.Mesh(browGeo, hairMat);
     brow.position.set(side * 0.18, 0.2, 0.48);
     brow.rotation.z = side * -0.1;
     headGroup.add(brow);
   });
 
-  // Cute Nose
-  const noseGeo = new THREE.SphereGeometry(0.055, 8, 8);
+  const noseGeo = new THREE.SphereGeometry(0.055, 6, 5);
   const nose = new THREE.Mesh(noseGeo, skinMat);
   nose.position.set(0, -0.06, 0.53);
   headGroup.add(nose);
   disposables.push(noseGeo);
 
-  // 3D Cartoon Hair Style
-  build3DHair(headGroup, player.appearance.hairStyle, hairMat, enableShadows, disposables);
+  build3DHair(headGroup, player.appearance.hairStyle, hairMat, enableShadows, lite, disposables);
 
-  // Stun stars (visible when tackled)
+  // Stun stars
   const stunGroup = new THREE.Group();
   stunGroup.position.set(0, 2.95, 0);
   stunGroup.visible = false;
   const starGeo = new THREE.OctahedronGeometry(0.12, 0);
-  const starMat = new THREE.MeshStandardMaterial({ color: '#FACC15', emissive: '#F59E0B', emissiveIntensity: 0.7 });
+  const starMat = makePlayerMat(lite, { color: '#FACC15', emissive: '#F59E0B', emissiveIntensity: 0.7 });
   for (let i = 0; i < 3; i++) {
     const a = (i * Math.PI * 2) / 3;
     const star = new THREE.Mesh(starGeo, starMat);
@@ -290,14 +311,9 @@ export function buildPlayerRig(
 
   // Floating Active Yellow Indicator Cone
   const coneGeo = new THREE.ConeGeometry(0.26, 0.42, 4);
-  const coneMat = new THREE.MeshStandardMaterial({
-    color: '#FACC15',
-    emissive: '#EAB308',
-    emissiveIntensity: 0.35,
-    roughness: 0.3,
-  });
+  const coneMat = makePlayerMat(lite, { color: '#FACC15', emissive: '#EAB308', emissiveIntensity: 0.35 });
   const activeCone = new THREE.Mesh(coneGeo, coneMat);
-  activeCone.rotation.x = Math.PI; // Pointing down
+  activeCone.rotation.x = Math.PI;
   activeCone.position.set(0, 3.35, 0);
   activeCone.visible = false;
   root.add(activeCone);
@@ -313,7 +329,7 @@ export function buildPlayerRig(
   root.add(nameSprite);
   disposables.push(nameTex, spriteMat);
 
-  // Shot Power Charge Bar above active player
+  // Shot Power Charge Bar
   const chargeBarGroup = new THREE.Group();
   chargeBarGroup.position.set(0, 3.72, 0);
   chargeBarGroup.visible = false;
@@ -355,10 +371,11 @@ function build3DHair(
   style: HairStyle,
   hairMat: THREE.Material,
   enableShadows: boolean,
+  lite: boolean,
   disposables: Array<{ dispose: () => void }>
 ) {
   if (style === 'curly') {
-    const puffGeo = new THREE.SphereGeometry(0.24, 10, 10);
+    const puffGeo = new THREE.SphereGeometry(0.24, lite ? 6 : 10, lite ? 5 : 8);
     const offsets: Array<[number, number, number]> = [
       [0, 0.52, -0.05],
       [-0.25, 0.45, 0.05],
@@ -366,11 +383,7 @@ function build3DHair(
       [-0.38, 0.3, -0.15],
       [0.38, 0.3, -0.15],
       [0, 0.38, -0.35],
-      [-0.22, 0.25, -0.4],
-      [0.22, 0.25, -0.4],
-      [-0.22, 0.42, 0.24],
-      [0.22, 0.42, 0.24],
-      [0, 0.46, 0.26],
+      [0, 0.46, 0.24],
     ];
     offsets.forEach(([x, y, z]) => {
       const m = new THREE.Mesh(puffGeo, hairMat);
@@ -380,8 +393,8 @@ function build3DHair(
     });
     disposables.push(puffGeo);
   } else if (style === 'spiky') {
-    const spikeGeo = new THREE.ConeGeometry(0.17, 0.42, 6);
-    const baseCapGeo = new THREE.SphereGeometry(0.53, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55);
+    const spikeGeo = new THREE.ConeGeometry(0.17, 0.42, 5);
+    const baseCapGeo = new THREE.SphereGeometry(0.53, lite ? 10 : 14, 7, 0, Math.PI * 2, 0, Math.PI * 0.55);
     const cap = new THREE.Mesh(baseCapGeo, hairMat);
     cap.position.y = 0.05;
     headGroup.add(cap);
@@ -391,8 +404,6 @@ function build3DHair(
       [-0.22, 0.58, 0.12, 0.35, 0.35],
       [0.22, 0.58, 0.12, 0.35, -0.35],
       [0, 0.58, -0.22, -0.35, 0],
-      [-0.25, 0.5, -0.18, -0.25, 0.45],
-      [0.25, 0.5, -0.18, -0.25, -0.45],
     ];
     spikes.forEach(([x, y, z, rx, rz]) => {
       const s = new THREE.Mesh(spikeGeo, hairMat);
@@ -410,15 +421,14 @@ function build3DHair(
     headGroup.add(ridge);
     disposables.push(ridgeGeo);
   } else if (style === 'fade') {
-    const topGeo = new THREE.CylinderGeometry(0.42, 0.48, 0.28, 14);
+    const topGeo = new THREE.CylinderGeometry(0.42, 0.48, 0.28, lite ? 8 : 14);
     const top = new THREE.Mesh(topGeo, hairMat);
     top.position.set(0, 0.46, -0.02);
     top.castShadow = enableShadows;
     headGroup.add(top);
     disposables.push(topGeo);
   } else {
-    // short dome
-    const capGeo = new THREE.SphereGeometry(0.56, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56);
+    const capGeo = new THREE.SphereGeometry(0.56, lite ? 10 : 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.56);
     const cap = new THREE.Mesh(capGeo, hairMat);
     cap.position.set(0, 0.04, -0.03);
     cap.rotation.x = -0.18;
@@ -427,18 +437,14 @@ function build3DHair(
   }
 }
 
-export function buildBallRig(maxAnisotropy: number, enableShadows: boolean): BallRig {
+export function buildBallRig(maxAnisotropy: number, enableShadows: boolean, lite = true): BallRig {
   const disposables: Array<{ dispose: () => void }> = [];
   const root = new THREE.Group();
 
-  const ballRadius = BALL_RADIUS * WORLD_SCALE; // ~0.55m (chunky & readable in 3D!)
-  const ballTex = createSoccerBallTexture(maxAnisotropy);
-  const ballGeo = new THREE.SphereGeometry(ballRadius, 24, 20);
-  const ballMat = new THREE.MeshStandardMaterial({
-    map: ballTex,
-    roughness: 0.35,
-    metalness: 0.05,
-  });
+  const ballRadius = BALL_RADIUS * WORLD_SCALE;
+  const ballTex = createSoccerBallTexture(maxAnisotropy, lite);
+  const ballGeo = new THREE.SphereGeometry(ballRadius, lite ? 14 : 24, lite ? 12 : 20);
+  const ballMat = makePlayerMat(lite, { map: ballTex, roughness: 0.35, metalness: 0.05 });
   const mesh = new THREE.Mesh(ballGeo, ballMat);
   mesh.castShadow = enableShadows;
   root.add(mesh);
@@ -459,15 +465,14 @@ export function buildBallRig(maxAnisotropy: number, enableShadows: boolean): Bal
   shadow.position.y = 0.025;
   root.add(shadow);
 
-  // Trail spheres for power shots
   const trailMeshes: THREE.Mesh[] = [];
-  const trailGeo = new THREE.SphereGeometry(ballRadius * 0.65, 10, 10);
+  const trailGeo = new THREE.SphereGeometry(ballRadius * 0.65, 6, 6);
   const trailMat = new THREE.MeshBasicMaterial({
     color: '#FEF08A',
     transparent: true,
     opacity: 0.35,
   });
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 5; i++) {
     const tm = new THREE.Mesh(trailGeo, trailMat);
     tm.visible = false;
     trailMeshes.push(tm);
@@ -492,12 +497,10 @@ export function syncPlayerRig(
   const wz = (p.y - PITCH_H / 2) * WORLD_SCALE;
   rig.root.position.set(wx, 0, wz);
 
-  // Facing rotation (player local +Z is forward)
   rig.bodyPivot.rotation.order = 'YXZ';
   const targetYaw = Math.atan2(p.facingX, p.facingY);
   rig.bodyPivot.rotation.y = targetYaw;
 
-  // Running / diving / tackle animation
   const speed = Math.hypot(p.vx, p.vy);
   const runAmp = speed > 18 ? Math.min(1, speed / 220) : 0;
   const swing = Math.sin(p.runCycle) * runAmp;
@@ -530,7 +533,6 @@ export function syncPlayerRig(
     rig.headGroup.rotation.z = Math.sin(p.runCycle) * 0.05 * runAmp;
   }
 
-  // Active indicators
   rig.activeRing.visible = isActive;
   rig.activeCone.visible = isActive;
   if (isActive) {
@@ -544,7 +546,6 @@ export function syncPlayerRig(
     rig.stunGroup.rotation.y = time * 6;
   }
 
-  // Shot charge bar faces camera cleanly
   if (isActive && shotCharge > 0) {
     rig.chargeBarGroup.visible = true;
     rig.chargeBarGroup.quaternion.copy(cameraQuaternion);
@@ -566,12 +567,10 @@ export function syncBallRig(rig: BallRig, ball: Ball, dt: number) {
   rig.root.position.set(wx, 0, wz);
   rig.mesh.position.y = ballRadius + wy;
 
-  // Dynamic shadow scaling as ball rises in the air
   const shadowScale = Math.max(0.45, 1 - wy * 0.14);
   rig.shadow.scale.set(shadowScale, shadowScale, 1);
   (rig.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.22, 0.7 - wy * 0.08);
 
-  // Realistic 3D roll quaternion from velocity
   const vx = ball.vx * WORLD_SCALE;
   const vz = ball.vy * WORLD_SCALE;
   const speed = Math.hypot(vx, vz);
@@ -582,7 +581,6 @@ export function syncBallRig(rig: BallRig, ball: Ball, dt: number) {
     rig.mesh.quaternion.premultiply(_rollQuat);
   }
 
-  // Update shot trail spheres
   for (let i = 0; i < rig.trailMeshes.length; i++) {
     const tr = ball.trail[ball.trail.length - 1 - i];
     const tm = rig.trailMeshes[i];
