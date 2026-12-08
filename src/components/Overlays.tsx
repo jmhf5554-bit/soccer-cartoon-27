@@ -8,18 +8,23 @@ interface GoalOverlayProps {
 
 export const GoalOverlay: React.FC<GoalOverlayProps> = ({ banner }) => {
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center pointer-events-none px-4">
+    <div className="fixed inset-x-0 top-16 z-20 flex justify-center pointer-events-none px-4">
       <div className="animate-gol-pop text-center">
         <div
-          className="inline-block px-10 py-5 rounded-3xl border-4 border-slate-950 shadow-2xl"
+          className="inline-block px-8 py-3.5 rounded-3xl border-4 border-slate-950 shadow-2xl"
           style={{ backgroundColor: banner.teamColor }}
         >
-          <div className="font-display font-extrabold text-5xl sm:text-7xl tracking-tight text-white drop-shadow-[0_4px_0_rgba(15,23,42,0.85)]">
+          <div className="font-display font-extrabold text-4xl sm:text-5xl tracking-tight text-white drop-shadow-[0_4px_0_rgba(15,23,42,0.85)]">
             GOOOOL!
           </div>
-          <div className="mt-1 font-display font-bold text-lg sm:text-xl text-slate-950 bg-white/90 rounded-xl px-4 py-1 inline-block">
-            {banner.scorerName} · {banner.teamName}
+          <div className="mt-1 font-display font-bold text-sm sm:text-base text-slate-950 bg-white/95 rounded-xl px-3.5 py-1 inline-block">
+            {banner.scorerName} · {banner.celebrationLabel}
           </div>
+          {banner.team === 'home' && (
+            <div className="mt-1 text-[11px] font-bold text-slate-950/85">
+              Aperte A / Espaço / Chute para trocar comemoração
+            </div>
+          )}
         </div>
       </div>
     </div>

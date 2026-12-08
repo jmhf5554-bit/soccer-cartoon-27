@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { FootballEngine, PITCH_H, PITCH_W } from '../engine';
-import { BallRig, PlayerRig, buildBallRig, buildPlayerRig, syncBallRig, syncPlayerRig } from './playerMesh';
+import { FootballEngine, GOAL_CELEBRATION_DURATION, PITCH_H, PITCH_W } from '../engine';
+import { BallRig, CelebrationState, PlayerRig, buildBallRig, buildPlayerRig, syncBallRig, syncPlayerRig } from './playerMesh';
 import { StadiumRig, WORLD_SCALE, animateStadium, buildStadium } from './stadium';
 import { createContactShadowTexture } from './textures';
 
@@ -50,6 +50,7 @@ export class ThreeSceneController {
 
   private lastTeamKey = '';
   private camLook = new THREE.Vector3(0, 0.8, 0);
+  private frameCounter = 0;
   private disposed = false;
 
   constructor(
@@ -65,6 +66,9 @@ export class ThreeSceneController {
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !isLite && !this.isSoftwareGl,
+      alpha: false,
+      stencil: false,
+      precision: isLite ? 'mediump' : 'highp',
       powerPreference: isLite ? 'default' : 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -200,25 +204,39 @@ export class ThreeSceneController {
   public updateAndRender(engine: FootballEngine, dt: number) {
     if (this.disposed) return;
 
+    this.frameCounter++;
     this.rebuildPlayerRigs(engine);
 
     const time = engine.getCrowdTime();
-    animateStadium(
-      this.stadium,
-      time,
-      engine.phase === 'GOAL',
-      engine.netShakeLeft,
-      engine.netShakeRight
-    );
+    if (this.quality !== 'lite' || this.frameCounter % 2 === 0 || engine.netShakeLeft > 0 || engine.netShakeRight > 0) {
+      animateStadium(
+        this.stadium,
+        time,
+        engine.phase === 'GOAL',
+        engine.netShakeLeft,
+        engine.netShakeRight
+      );
+    }
 
     this.updateCamera(engine, dt, time);
+
+    const celState: CelebrationState | undefined =
+      engine.phase === 'GOAL' && engine.goalBanner
+        ? {
+            active: true,
+            scorerId: engine.goalBanner.scorerId,
+            winningTeam: engine.goalBanner.team,
+            celebration: engine.goalBanner.celebration,
+            elapsed: Math.max(0, GOAL_CELEBRATION_DURATION - engine.goalTimer),
+          }
+        : undefined;
 
     for (const p of engine.players) {
       const rig = this.playerRigs.get(p.id);
       if (!rig) continue;
       const isActive = p.id === engine.activePlayerId && engine.phase !== 'TITLE';
       const charge = isActive && engine.isChargingShot ? engine.shotCharge : 0;
-      syncPlayerRig(rig, p, isActive, charge, time, this.camera.quaternion);
+      syncPlayerRig(rig, p, isActive, charge, time, this.camera.quaternion, celState);
     }
 
     syncBallRig(this.ballRig, engine.ball, dt);
@@ -259,6 +277,14 @@ export class ThreeSceneController {
       const orbitZ = 25 + Math.cos(time * 0.18) * 3;
       _targetPos.set(orbitX, 17.5, orbitZ);
       _targetLook.set(orbitX * 0.35, 1.0, -1.5);
+    } else if (engine.phase === 'GOAL' && engine.goalBanner) {
+      const scorer = engine.players.find((p) => p.id === engine.goalBanner?.scorerId);
+      const sx = ((scorer ? scorer.x : engine.camX) - PITCH_W / 2) * WORLD_SCALE;
+      const sz = ((scorer ? scorer.y : engine.camY) - PITCH_H / 2) * WORLD_SCALE;
+      const shakeX = engine.cameraShake > 0 ? (Math.random() - 0.5) * 0.65 * engine.cameraShake : 0;
+      const shakeY = engine.cameraShake > 0 ? (Math.random() - 0.5) * 0.45 * engine.cameraShake : 0;
+      _targetPos.set(sx + shakeX, 8.8 + shakeY, sz + 11.8);
+      _targetLook.set(sx, 1.4, sz);
     } else {
       const focusX = (engine.camX - PITCH_W / 2) * WORLD_SCALE;
       const focusZ = (engine.camY - PITCH_H / 2) * WORLD_SCALE;
@@ -291,7 +317,7 @@ export class ThreeSceneController {
       _targetLook.set(focusX * 0.82, 0.8, focusZ * 0.68);
     }
 
-    const lambda = engine.phase === 'TITLE' ? 3.5 : 6.8;
+    const lambda = engine.phase === 'TITLE' ? 3.5 : engine.phase === 'GOAL' ? 5.2 : 6.8;
     this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, _targetPos.x, lambda, dt);
     this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, _targetPos.y, lambda, dt);
     this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, _targetPos.z, lambda, dt);

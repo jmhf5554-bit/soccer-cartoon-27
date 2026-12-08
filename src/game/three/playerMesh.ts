@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BALL_RADIUS, PITCH_H, PITCH_W } from '../engine';
-import { Ball, HairStyle, Player, TeamPreset } from '../types';
+import { Ball, CelebrationType, HairStyle, Player, TeamPreset } from '../types';
 import { WORLD_SCALE } from './stadium';
 import { createContactShadowTexture, createNameplateTexture, createSoccerBallTexture } from './textures';
 
@@ -485,13 +485,22 @@ export function buildBallRig(maxAnisotropy: number, enableShadows: boolean, lite
 const _rollAxis = new THREE.Vector3();
 const _rollQuat = new THREE.Quaternion();
 
+export interface CelebrationState {
+  active: boolean;
+  scorerId: string;
+  winningTeam: 'home' | 'away';
+  celebration: CelebrationType;
+  elapsed: number;
+}
+
 export function syncPlayerRig(
   rig: PlayerRig,
   p: Player,
   isActive: boolean,
   shotCharge: number,
   time: number,
-  cameraQuaternion: THREE.Quaternion
+  cameraQuaternion: THREE.Quaternion,
+  cel?: CelebrationState
 ) {
   const wx = (p.x - PITCH_W / 2) * WORLD_SCALE;
   const wz = (p.y - PITCH_H / 2) * WORLD_SCALE;
@@ -501,12 +510,126 @@ export function syncPlayerRig(
   const targetYaw = Math.atan2(p.facingX, p.facingY);
   rig.bodyPivot.rotation.y = targetYaw;
 
+  // Reset limb Z/head X rotations cleanly before posing
+  rig.leftArmPivot.rotation.z = 0;
+  rig.rightArmPivot.rotation.z = 0;
+  rig.headGroup.rotation.x = 0;
+  rig.headGroup.rotation.z = 0;
+
   const speed = Math.hypot(p.vx, p.vy);
   const runAmp = speed > 18 ? Math.min(1, speed / 220) : 0;
   const swing = Math.sin(p.runCycle) * runAmp;
   const bounce = Math.abs(Math.cos(p.runCycle)) * 0.14 * runAmp;
 
-  if (p.diveTimer > 0) {
+  if (cel && cel.active) {
+    const t = cel.elapsed;
+    if (p.id === cel.scorerId) {
+      if (cel.celebration === 'airplane') {
+        rig.bodyPivot.position.y = bounce + 0.08;
+        rig.bodyPivot.rotation.x = 0.22;
+        rig.bodyPivot.rotation.z = Math.sin(t * 5.5) * 0.28;
+        rig.leftLegPivot.rotation.x = swing * 0.9;
+        rig.rightLegPivot.rotation.x = -swing * 0.9;
+        rig.leftArmPivot.rotation.x = 0;
+        rig.rightArmPivot.rotation.x = 0;
+        rig.leftArmPivot.rotation.z = -1.42;
+        rig.rightArmPivot.rotation.z = 1.42;
+      } else if (cel.celebration === 'backflip') {
+        if (t > 0.35 && t < 1.15) {
+          const prog = (t - 0.35) / 0.8;
+          rig.bodyPivot.position.y = Math.sin(prog * Math.PI) * 2.55;
+          rig.bodyPivot.rotation.x = -prog * Math.PI * 2;
+          rig.bodyPivot.rotation.z = 0;
+          rig.leftLegPivot.rotation.x = -0.6;
+          rig.rightLegPivot.rotation.x = -0.6;
+          rig.leftArmPivot.rotation.x = -2.4;
+          rig.rightArmPivot.rotation.x = -2.4;
+        } else if (t >= 1.15) {
+          rig.bodyPivot.position.y = Math.abs(Math.sin(t * 7)) * 0.2;
+          rig.bodyPivot.rotation.x = 0;
+          rig.bodyPivot.rotation.z = 0;
+          rig.leftLegPivot.rotation.x = 0;
+          rig.rightLegPivot.rotation.x = 0;
+          rig.leftArmPivot.rotation.x = -2.7;
+          rig.rightArmPivot.rotation.x = -2.7;
+          rig.leftArmPivot.rotation.z = -0.35;
+          rig.rightArmPivot.rotation.z = 0.35;
+        } else {
+          rig.bodyPivot.position.y = bounce;
+          rig.bodyPivot.rotation.x = 0.15;
+          rig.leftLegPivot.rotation.x = swing * 0.85;
+          rig.rightLegPivot.rotation.x = -swing * 0.85;
+          rig.leftArmPivot.rotation.x = -swing * 0.7;
+          rig.rightArmPivot.rotation.x = swing * 0.7;
+        }
+      } else if (cel.celebration === 'knee_slide') {
+        rig.bodyPivot.position.y = -0.32;
+        rig.bodyPivot.rotation.x = -0.52;
+        rig.bodyPivot.rotation.z = 0;
+        rig.leftLegPivot.rotation.x = 1.15;
+        rig.rightLegPivot.rotation.x = 1.15;
+        rig.leftArmPivot.rotation.x = -1.6;
+        rig.rightArmPivot.rotation.x = -1.6;
+        rig.leftArmPivot.rotation.z = -0.85;
+        rig.rightArmPivot.rotation.z = 0.85;
+      } else if (cel.celebration === 'dance') {
+        const beat = t * 11;
+        rig.bodyPivot.position.y = Math.abs(Math.sin(beat)) * 0.28;
+        rig.bodyPivot.rotation.x = 0;
+        rig.bodyPivot.rotation.z = Math.sin(beat) * 0.18;
+        rig.leftLegPivot.rotation.x = Math.sin(beat) * 0.45;
+        rig.rightLegPivot.rotation.x = -Math.sin(beat) * 0.45;
+        rig.leftArmPivot.rotation.x = -2.2 + Math.sin(beat) * 0.75;
+        rig.rightArmPivot.rotation.x = -2.2 - Math.sin(beat) * 0.75;
+        rig.headGroup.rotation.z = -Math.sin(beat) * 0.16;
+      } else {
+        // siuuu
+        if (t < 0.75) {
+          const prog = t / 0.75;
+          rig.bodyPivot.position.y = Math.sin(prog * Math.PI) * 2.1;
+          rig.bodyPivot.rotation.y = targetYaw + prog * Math.PI * 2;
+          rig.bodyPivot.rotation.x = 0;
+          rig.bodyPivot.rotation.z = 0;
+          rig.leftArmPivot.rotation.x = -2.6;
+          rig.rightArmPivot.rotation.x = -2.6;
+          rig.leftLegPivot.rotation.x = 0.2;
+          rig.rightLegPivot.rotation.x = -0.2;
+        } else {
+          rig.bodyPivot.position.y = 0;
+          rig.bodyPivot.rotation.x = 0.14;
+          rig.bodyPivot.rotation.z = 0;
+          rig.leftLegPivot.rotation.x = -0.22;
+          rig.rightLegPivot.rotation.x = 0.22;
+          rig.leftArmPivot.rotation.x = 0.48;
+          rig.rightArmPivot.rotation.x = 0.48;
+          rig.leftArmPivot.rotation.z = -0.75;
+          rig.rightArmPivot.rotation.z = 0.75;
+        }
+      }
+    } else if (p.team === cel.winningTeam) {
+      // Teammates jump & cheer!
+      const hop = Math.abs(Math.sin(time * 9 + p.number)) * 0.42;
+      rig.bodyPivot.position.y = hop;
+      rig.bodyPivot.rotation.x = 0;
+      rig.bodyPivot.rotation.z = 0;
+      rig.leftLegPivot.rotation.x = swing * 0.55;
+      rig.rightLegPivot.rotation.x = -swing * 0.55;
+      rig.leftArmPivot.rotation.x = -2.65;
+      rig.rightArmPivot.rotation.x = -2.65;
+      rig.leftArmPivot.rotation.z = -0.28;
+      rig.rightArmPivot.rotation.z = 0.28;
+    } else {
+      // Conceding opponents slump heads
+      rig.bodyPivot.position.y = 0;
+      rig.bodyPivot.rotation.x = 0.16;
+      rig.bodyPivot.rotation.z = 0;
+      rig.leftLegPivot.rotation.x = 0;
+      rig.rightLegPivot.rotation.x = 0;
+      rig.leftArmPivot.rotation.x = 0.15;
+      rig.rightArmPivot.rotation.x = 0.15;
+      rig.headGroup.rotation.x = 0.35;
+    }
+  } else if (p.diveTimer > 0) {
     rig.bodyPivot.position.y = 0.72;
     rig.bodyPivot.rotation.z = p.diveDirY * (p.facingX >= 0 ? 1 : -1) * 1.15;
     rig.bodyPivot.rotation.x = 0;
@@ -533,14 +656,14 @@ export function syncPlayerRig(
     rig.headGroup.rotation.z = Math.sin(p.runCycle) * 0.05 * runAmp;
   }
 
-  rig.activeRing.visible = isActive;
-  rig.activeCone.visible = isActive;
-  if (isActive) {
+  rig.activeRing.visible = isActive && !(cel && cel.active);
+  rig.activeCone.visible = isActive && !(cel && cel.active);
+  if (rig.activeCone.visible) {
     rig.activeCone.position.y = 3.4 + Math.sin(time * 7) * 0.1;
     rig.activeCone.rotation.y = time * 2.4;
   }
 
-  rig.nameSprite.visible = isActive || p.stunTimer > 0;
+  rig.nameSprite.visible = isActive || p.stunTimer > 0 || Boolean(cel && cel.active && p.id === cel.scorerId);
   rig.stunGroup.visible = p.stunTimer > 0;
   if (rig.stunGroup.visible) {
     rig.stunGroup.rotation.y = time * 6;

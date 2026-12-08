@@ -160,11 +160,16 @@ export interface MatchStats {
   awayPossessionTicks: number;
 }
 
+export type CelebrationType = 'backflip' | 'knee_slide' | 'airplane' | 'dance' | 'siuuu';
+
 export interface GoalBannerInfo {
   team: 'home' | 'away';
   scorerName: string;
+  scorerId: string;
   teamName: string;
   teamColor: string;
+  celebration: CelebrationType;
+  celebrationLabel: string;
 }
 
 export interface Spectator {

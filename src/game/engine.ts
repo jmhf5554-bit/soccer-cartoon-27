@@ -2,6 +2,7 @@ import { soundEngine } from './audio';
 import { InputState } from './input';
 import {
   Ball,
+  CelebrationType,
   Difficulty,
   GamePhase,
   GoalBannerInfo,
@@ -17,6 +18,15 @@ import {
   TEAM_PRESETS,
   TeamPreset,
 } from './types';
+
+const CELEBRATIONS: Array<{ type: CelebrationType; label: string }> = [
+  { type: 'airplane', label: 'Aviãozinho!' },
+  { type: 'backflip', label: 'Mortal no Ar!' },
+  { type: 'knee_slide', label: 'Deslize de Joelho!' },
+  { type: 'dance', label: 'Dança do Gol!' },
+  { type: 'siuuu', label: 'Salto Triunfante!' },
+];
+export const GOAL_CELEBRATION_DURATION = 3.5;
 
 export const PITCH_W = 1280;
 export const PITCH_H = 740;
@@ -61,7 +71,9 @@ export class FootballEngine {
 
   public timeRemaining = 180;
   public goalTimer = 0;
+  public goalSecondBurstFired = false;
   public goalBanner: GoalBannerInfo | null = null;
+  private celebrationIdx = 0;
   public netShakeLeft = 0;
   public netShakeRight = 0;
   public cameraShake = 0;
@@ -264,13 +276,101 @@ export class FootballEngine {
 
     if (this.phase === 'GOAL') {
       this.goalTimer -= dt;
+      const elapsed = GOAL_CELEBRATION_DURATION - this.goalTimer;
       this.updateBallPhysics(dt, false);
-      // Celebrate players gently
-      this.players.forEach((p) => {
-        if (this.goalBanner && p.team === this.goalBanner.team) {
-          p.runCycle += dt * 14;
+
+      if (this.goalBanner) {
+        // Allow player to swap celebration style mid-celebration!
+        if ((input.passJustPressed || input.shootJustPressed) && this.goalBanner.team === 'home') {
+          this.celebrationIdx = (this.celebrationIdx + 1) % CELEBRATIONS.length;
+          const nextCel = CELEBRATIONS[this.celebrationIdx];
+          this.goalBanner = {
+            ...this.goalBanner,
+            celebration: nextCel.type,
+            celebrationLabel: nextCel.label,
+          };
+          soundEngine.playUiTick();
         }
-      });
+
+        if (!this.goalSecondBurstFired && elapsed > 0.85) {
+          this.goalSecondBurstFired = true;
+          const scorer = this.players.find((p) => p.id === this.goalBanner?.scorerId);
+          const teamObj = this.goalBanner.team === 'home' ? this.homeTeam : this.awayTeam;
+          if (scorer) {
+            this.spawnConfetti(scorer.x, scorer.y, teamObj.primary, teamObj.accent);
+          }
+        }
+
+        const scorer = this.players.find((p) => p.id === this.goalBanner?.scorerId);
+        this.players.forEach((p) => {
+          if (p.team === this.goalBanner!.team) {
+            if (p.id === this.goalBanner!.scorerId) {
+              // Scorer celebrates toward open midfield / camera!
+              const cel = this.goalBanner!.celebration;
+              if (cel === 'airplane') {
+                const ang = elapsed * 2.5;
+                p.vx = Math.cos(ang) * 210;
+                p.vy = Math.sin(ang) * 145;
+              } else if (cel === 'knee_slide') {
+                const decay = Math.max(0.1, 1 - elapsed * 0.45);
+                p.vx = (p.team === 'home' ? -1 : 1) * 165 * decay;
+                p.vy = 145 * decay;
+                if (decay > 0.3 && Math.random() < dt * 16) {
+                  this.spawnDust(p.x, p.y, 1);
+                }
+              } else if (cel === 'dance' || cel === 'siuuu') {
+                p.vx *= 0.85;
+                p.vy *= 0.85;
+                p.facingX = 0;
+                p.facingY = 1; // Face camera!
+              } else {
+                // backflip
+                const decay = Math.max(0, 1 - elapsed * 0.6);
+                p.vx = (p.team === 'home' ? -1 : 1) * 110 * decay;
+                p.vy = 95 * decay;
+                if (elapsed > 0.6) {
+                  p.facingX = 0;
+                  p.facingY = 1;
+                }
+              }
+              if (Math.hypot(p.vx, p.vy) > 15) {
+                p.facingX = p.vx / Math.hypot(p.vx, p.vy);
+                p.facingY = p.vy / Math.hypot(p.vx, p.vy);
+              }
+              p.x += p.vx * dt;
+              p.y += p.vy * dt;
+              this.clampPlayerToPitch(p);
+              p.runCycle += dt * 15;
+            } else if (scorer && p.role !== 'GK') {
+              // Teammates run to celebrate near scorer
+              const dx = scorer.x - p.x;
+              const dy = scorer.y - p.y;
+              const d = Math.hypot(dx, dy) || 1;
+              if (d > 68) {
+                p.vx = (dx / d) * 185;
+                p.vy = (dy / d) * 185;
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.facingX = dx / d;
+                p.facingY = dy / d;
+              } else {
+                p.vx = 0;
+                p.vy = 0;
+                p.facingX = 0;
+                p.facingY = 1;
+              }
+              p.runCycle += dt * 14;
+            } else {
+              p.runCycle += dt * 10;
+            }
+          } else {
+            // Opponents slow down
+            p.vx *= 0.85;
+            p.vy *= 0.85;
+          }
+        });
+      }
+
       if (this.goalTimer <= 0) {
         const concededBy = this.goalBanner?.team === 'home' ? 'away' : 'home';
         this.goalBanner = null;
@@ -957,7 +1057,8 @@ export class FootballEngine {
 
   private triggerGoal(scoringTeam: 'home' | 'away') {
     this.phase = 'GOAL';
-    this.goalTimer = 2.65;
+    this.goalTimer = GOAL_CELEBRATION_DURATION;
+    this.goalSecondBurstFired = false;
     this.isChargingShot = false;
     this.shotCharge = 0;
     this.ball.ownerId = null;
@@ -974,16 +1075,24 @@ export class FootballEngine {
 
     this.cameraShake = 1;
     const teamObj = scoringTeam === 'home' ? this.homeTeam : this.awayTeam;
-    const scorerName =
+    const matchedScorer =
       this.ball.lastTouchTeam === scoringTeam && this.ball.lastTouchName
-        ? this.ball.lastTouchName
-        : teamObj.rosterNames[4];
+        ? this.players.find((p) => p.team === scoringTeam && p.name === this.ball.lastTouchName)
+        : undefined;
+    const fallbackScorer = this.players.find((p) => p.team === scoringTeam && p.role === 'FWD') ?? this.players[0];
+    const scorer = matchedScorer ?? fallbackScorer;
+
+    this.celebrationIdx = (this.celebrationIdx + 1) % CELEBRATIONS.length;
+    const cel = CELEBRATIONS[this.celebrationIdx];
 
     this.goalBanner = {
       team: scoringTeam,
-      scorerName,
+      scorerName: scorer.name,
+      scorerId: scorer.id,
       teamName: teamObj.name,
       teamColor: teamObj.primary,
+      celebration: cel.type,
+      celebrationLabel: cel.label,
     };
 
     soundEngine.playWhistle(false);
