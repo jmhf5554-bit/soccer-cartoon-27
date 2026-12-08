@@ -2,15 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { soundEngine } from './game/audio';
 import { FootballEngine } from './game/engine';
 import { InputManager } from './game/input';
-import { renderGame } from './game/renderer';
+import { CameraPreset, ThreeSceneController } from './game/three/SceneController';
 import { HudSnapshot, MatchConfig, TEAM_PRESETS } from './game/types';
 import { FullTimeModal, GoalOverlay, PauseModal } from './components/Overlays';
 import { ScoreboardHUD } from './components/ScoreboardHUD';
 import { TitleScreen } from './components/TitleScreen';
 import { TouchControls } from './components/TouchControls';
 
+const CAMERA_ORDER: CameraPreset[] = ['broadcast', 'close', 'wide'];
+
 export default function App() {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const sceneCtrlRef = useRef<ThreeSceneController | null>(null);
   const engineRef = useRef<FootballEngine | null>(null);
   const inputRef = useRef<InputManager | null>(null);
 
@@ -21,6 +24,8 @@ export default function App() {
     inputRef.current = new InputManager();
   }
 
+  const [webglError, setWebglError] = useState(false);
+  const [cameraPreset, setCameraPreset] = useState<CameraPreset>('broadcast');
   const [config, setConfig] = useState<MatchConfig>({
     homeTeamId: 'celeste',
     awayTeamId: 'laranja',
@@ -98,33 +103,39 @@ export default function App() {
     setHud((prev) => ({ ...prev, muted: soundEngine.muted }));
   }, []);
 
+  const handleCycleCamera = useCallback(() => {
+    setCameraPreset((prev) => {
+      const next = CAMERA_ORDER[(CAMERA_ORDER.indexOf(prev) + 1) % CAMERA_ORDER.length];
+      if (sceneCtrlRef.current) {
+        sceneCtrlRef.current.cameraPreset = next;
+      }
+      soundEngine.playUiTick();
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
-    const canvas = canvasRef.current;
+    const container = mountRef.current;
     const engine = engineRef.current!;
     const inputManager = inputRef.current!;
-    if (!canvas) return;
+    if (!container) return;
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    let ctrl: ThreeSceneController;
+    try {
+      ctrl = new ThreeSceneController(container, engine, () => setWebglError(true));
+      sceneCtrlRef.current = ctrl;
+    } catch {
+      setWebglError(true);
+      return;
+    }
 
-    let width = window.innerWidth;
-    let height = window.innerHeight;
-
-    const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      width = window.innerWidth;
-      height = window.innerHeight;
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const handleResize = () => {
+      ctrl.resize(window.innerWidth, window.innerHeight);
     };
+    window.addEventListener('resize', handleResize);
 
-    resize();
-    window.addEventListener('resize', resize);
-
-    let rafId = 0;
+    let frameId = 0;
+    let disposed = false;
     let lastTime = performance.now();
     let hudSyncAccum = 0;
     let lastPhase = engine.phase;
@@ -132,13 +143,14 @@ export default function App() {
     let lastAwayScore = 0;
     let lastPadConnected = false;
 
-    const loop = (now: number) => {
+    const tick = (): number => {
+      if (disposed) return 0;
+      const now = performance.now();
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
       const input = inputManager.poll();
 
-      // Allow controller / keyboard navigation in menus!
       if (engine.phase === 'TITLE') {
         if (input.menuLeft || input.menuRight) {
           const idx = TEAM_PRESETS.findIndex((t) => t.id === configRef.current.homeTeamId);
@@ -175,7 +187,7 @@ export default function App() {
       }
 
       engine.step(dt, input);
-      renderGame(ctx, engine, width, height);
+      ctrl.updateAndRender(engine, dt);
 
       hudSyncAccum += dt;
       const discreteChanged =
@@ -193,15 +205,24 @@ export default function App() {
         setHud(engine.getHudSnapshot(input));
       }
 
-      rafId = requestAnimationFrame(loop);
+      if (ctrl.isSoftwareGl) {
+        frameId = ctrl.afterSoftwareDraw(tick);
+      } else {
+        frameId = requestAnimationFrame(tick);
+      }
+      return frameId;
     };
 
-    rafId = requestAnimationFrame(loop);
+    frameId = requestAnimationFrame(tick);
 
     return () => {
-      cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', resize);
+      disposed = true;
+      cancelAnimationFrame(frameId);
+      clearTimeout(frameId);
+      window.removeEventListener('resize', handleResize);
       inputManager.destroy();
+      ctrl.dispose();
+      sceneCtrlRef.current = null;
     };
   }, []);
 
@@ -209,8 +230,20 @@ export default function App() {
   const awayTeam = TEAM_PRESETS.find((t) => t.id === config.awayTeamId) ?? TEAM_PRESETS[1];
 
   return (
-    <main className="relative w-screen h-screen overflow-hidden bg-[#081C2E]">
-      <canvas ref={canvasRef} className="block w-full h-full" />
+    <main className="relative w-screen h-screen overflow-hidden bg-[#1D5CA8]">
+      {/* Isolated WebGL mount container */}
+      <div ref={mountRef} className="w-full h-full" />
+
+      {webglError && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D2137] p-6 text-center">
+          <div className="max-w-md rounded-3xl bg-slate-900 border border-white/15 p-6">
+            <h2 className="font-display font-extrabold text-xl text-white">WebGL indisponível</h2>
+            <p className="text-sm text-slate-300 mt-2">
+              Seu navegador bloqueou ou perdeu o contexto 3D. Recarregue a página para iniciar o estádio 3D novamente.
+            </p>
+          </div>
+        </div>
+      )}
 
       {hud.phase === 'TITLE' && (
         <TitleScreen
@@ -229,6 +262,8 @@ export default function App() {
           hud={hud}
           homeTeam={homeTeam}
           awayTeam={awayTeam}
+          cameraPreset={cameraPreset}
+          onCycleCamera={handleCycleCamera}
           onPause={handlePause}
           onToggleMute={handleToggleMute}
         />

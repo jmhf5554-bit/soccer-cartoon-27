@@ -34,7 +34,7 @@ interface PauseModalProps {
 
 export const PauseModal: React.FC<PauseModalProps> = ({ onResume, onRestart, onBackToMenu }) => {
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/75 p-4">
       <div className="w-full max-w-sm rounded-3xl bg-[#0D2137] border-2 border-white/15 p-6 shadow-2xl text-center">
         <h2 className="font-display font-extrabold text-2xl text-white">Jogo Pausado</h2>
         <p className="text-xs text-slate-300 mt-1">Aperte Start ou Esc para continuar</p>
@@ -99,7 +99,7 @@ export const FullTimeModal: React.FC<FullTimeModalProps> = ({
       : 'Empate!';
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/80 p-4">
       <div className="w-full max-w-md rounded-3xl bg-[#0D2137] border-2 border-white/15 p-6 shadow-2xl">
         <div className="text-center">
           <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-amber-400/15 text-amber-300 mb-2">

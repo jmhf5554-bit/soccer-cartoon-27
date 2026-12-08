@@ -54,7 +54,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center p-4 md:p-6 bg-slate-950/60 backdrop-blur-[3px]">
+    <div className="fixed inset-0 z-20 flex items-center justify-center p-4 md:p-6 bg-slate-950/65">
       <div className="w-full max-w-4xl rounded-3xl bg-[#0D2137]/95 border-2 border-white/15 shadow-2xl overflow-hidden">
         {/* Top Header Strip */}
         <div className="px-6 py-4 bg-gradient-to-r from-[#0F355D] via-[#124578] to-[#0F355D] border-b border-white/10 flex items-center justify-between gap-4">

@@ -1,11 +1,14 @@
 import React from 'react';
-import { Gamepad2, Pause, Volume2, VolumeX } from 'lucide-react';
+import { Camera, Gamepad2, Pause, Volume2, VolumeX } from 'lucide-react';
+import { CameraPreset } from '../game/three/SceneController';
 import { HudSnapshot, TeamPreset } from '../game/types';
 
 interface ScoreboardHUDProps {
   hud: HudSnapshot;
   homeTeam: TeamPreset;
   awayTeam: TeamPreset;
+  cameraPreset: CameraPreset;
+  onCycleCamera: () => void;
   onPause: () => void;
   onToggleMute: () => void;
 }
@@ -17,10 +20,18 @@ function formatClock(seconds: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
+const CAMERA_LABELS: Record<CameraPreset, string> = {
+  broadcast: 'Transmissão',
+  close: 'Aproximada',
+  wide: 'Panorâmica',
+};
+
 export const ScoreboardHUD: React.FC<ScoreboardHUDProps> = ({
   hud,
   homeTeam,
   awayTeam,
+  cameraPreset,
+  onCycleCamera,
   onPause,
   onToggleMute,
 }) => {
@@ -28,14 +39,14 @@ export const ScoreboardHUD: React.FC<ScoreboardHUDProps> = ({
     <>
       {/* Top Broadcast Scoreboard */}
       <div className="fixed top-3 inset-x-0 z-10 px-4 flex items-center justify-between pointer-events-none">
-        {/* Left: Active Controller status (if connected) */}
-        <div className="hidden sm:flex items-center gap-2 pointer-events-auto bg-slate-950/75 border border-white/15 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-200 backdrop-blur-sm">
+        {/* Left: Active Controller status */}
+        <div className="hidden sm:flex items-center gap-2 pointer-events-auto bg-slate-950/85 border border-white/15 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-200">
           <Gamepad2 className={`w-4 h-4 ${hud.controllerConnected ? 'text-emerald-400' : 'text-slate-400'}`} />
           <span>{hud.controllerConnected ? hud.controllerName : 'Teclado'}</span>
         </div>
 
         {/* Center: Scoreboard */}
-        <div className="mx-auto flex items-center bg-slate-950/90 border-2 border-white/20 rounded-2xl shadow-xl overflow-hidden pointer-events-auto">
+        <div className="mx-auto flex items-center bg-slate-950/92 border-2 border-white/20 rounded-2xl shadow-xl overflow-hidden pointer-events-auto">
           {/* Home Team */}
           <div className="flex items-center gap-2.5 pl-3.5 pr-3 py-1.5">
             <span
@@ -70,13 +81,22 @@ export const ScoreboardHUD: React.FC<ScoreboardHUDProps> = ({
           </div>
         </div>
 
-        {/* Right: Sound & Pause */}
+        {/* Right: Camera, Sound & Pause */}
         <div className="flex items-center gap-2 pointer-events-auto">
+          <button
+            type="button"
+            onClick={onCycleCamera}
+            title="Alternar Câmera 3D"
+            className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-950/85 hover:bg-slate-900 border border-white/15 text-xs font-bold text-white transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Camera className="w-3.5 h-3.5 text-sky-300" />
+            <span>{CAMERA_LABELS[cameraPreset]}</span>
+          </button>
           <button
             type="button"
             onClick={onToggleMute}
             aria-label={hud.muted ? 'Ativar som' : 'Silenciar som'}
-            className="p-2.5 rounded-xl bg-slate-950/75 hover:bg-slate-900 border border-white/15 text-white transition-colors cursor-pointer"
+            className="p-2.5 rounded-xl bg-slate-950/85 hover:bg-slate-900 border border-white/15 text-white transition-colors cursor-pointer"
           >
             {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
@@ -84,7 +104,7 @@ export const ScoreboardHUD: React.FC<ScoreboardHUDProps> = ({
             type="button"
             onClick={onPause}
             aria-label="Pausar jogo"
-            className="p-2.5 rounded-xl bg-slate-950/75 hover:bg-slate-900 border border-white/15 text-white transition-colors cursor-pointer"
+            className="p-2.5 rounded-xl bg-slate-950/85 hover:bg-slate-900 border border-white/15 text-white transition-colors cursor-pointer"
           >
             <Pause className="w-4 h-4" />
           </button>
@@ -92,7 +112,7 @@ export const ScoreboardHUD: React.FC<ScoreboardHUDProps> = ({
       </div>
 
       {/* Bottom Compact Controls Bar */}
-      <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-10 pointer-events-none hidden md:flex items-center gap-4 px-4 py-1.5 rounded-xl bg-slate-950/70 border border-white/10 text-xs text-slate-200 backdrop-blur-sm whitespace-nowrap">
+      <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-10 pointer-events-none hidden md:flex items-center gap-4 px-4 py-1.5 rounded-xl bg-slate-950/85 border border-white/12 text-xs text-slate-200 whitespace-nowrap">
         {hud.inputMode === 'gamepad' ? (
           <>
             <span>
