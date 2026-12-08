@@ -2,8 +2,10 @@ import { soundEngine } from './audio';
 import { InputState } from './input';
 import {
   Ball,
+  CareerMatchPerformance,
   CelebrationType,
   Difficulty,
+  GameMode,
   GamePhase,
   GoalBannerInfo,
   HairStyle,
@@ -51,8 +53,8 @@ function makeAppearance(seed: number): PlayerAppearance {
 export class FootballEngine {
   public phase: GamePhase = 'TITLE';
   public config: MatchConfig = {
-    homeTeamId: 'celeste',
-    awayTeamId: 'laranja',
+    homeTeamId: 'flamengo',
+    awayTeamId: 'palmeiras',
     durationSeconds: 180,
     difficulty: 'normal',
   };
@@ -65,7 +67,20 @@ export class FootballEngine {
   public particles: Particle[] = [];
   public spectators: Spectator[] = [];
 
-  public activePlayerId = 'home-3';
+  public mode: GameMode = 'quick';
+  public careerPlayerId: string | null = null;
+  public careerRigKey = 'quick';
+  public careerPerf: CareerMatchPerformance = {
+    goals: 0,
+    assists: 0,
+    tackles: 0,
+    shots: 0,
+    rating: 6.0,
+  };
+  private lastHomePasserId: string | null = null;
+  private lastHomePassTimer = 0;
+
+  public activePlayerId = 'home-4';
   public shotCharge = 0;
   public isChargingShot = false;
 
@@ -139,6 +154,7 @@ export class FootballEngine {
 
   public setupMatch(config: MatchConfig, startNow = true) {
     this.config = { ...config };
+    this.mode = config.mode ?? 'quick';
     this.homeTeam = TEAM_PRESETS.find((t) => t.id === config.homeTeamId) ?? TEAM_PRESETS[0];
     this.awayTeam = TEAM_PRESETS.find((t) => t.id === config.awayTeamId) ?? TEAM_PRESETS[1];
 
@@ -151,6 +167,15 @@ export class FootballEngine {
       homePossessionTicks: 0,
       awayPossessionTicks: 0,
     };
+    this.careerPerf = {
+      goals: 0,
+      assists: 0,
+      tackles: 0,
+      shots: 0,
+      rating: 6.0,
+    };
+    this.lastHomePasserId = null;
+    this.lastHomePassTimer = 0;
     this.goalBanner = null;
     this.goalTimer = 0;
     this.particles = [];
@@ -185,13 +210,23 @@ export class FootballEngine {
       { role: 'FWD', x: kickoffTeam === 'away' ? PITCH_W / 2 + 42 : PITCH_W / 2 + 125, y: cy, num: 9 },
     ];
 
+    const cp = this.mode === 'career' ? this.config.careerPlayer : undefined;
+    const careerSlotIdx = cp
+      ? cp.position === 'DEF'
+        ? 1
+        : cp.position === 'MID_TOP'
+        ? 2
+        : 4
+      : -1;
+
     homeCoords.forEach((slot, i) => {
+      const isPro = i === careerSlotIdx && Boolean(cp);
       this.players.push({
         id: `home-${i}`,
         team: 'home',
         role: slot.role,
-        name: this.homeTeam.rosterNames[i],
-        number: slot.num,
+        name: isPro && cp ? cp.name : this.homeTeam.rosterNames[i],
+        number: isPro && cp ? cp.number : slot.num,
         x: slot.x,
         y: slot.y,
         vx: 0,
@@ -209,7 +244,12 @@ export class FootballEngine {
         runCycle: i * 0.9,
         homeX: slot.x,
         homeY: slot.y,
-        appearance: i === 2 ? { skin: '#E5A876', hairColor: '#2A1B12', hairStyle: 'curly' } : makeAppearance(i + 1),
+        appearance:
+          isPro && cp
+            ? { ...cp.appearance }
+            : i === 2
+            ? { skin: '#E5A876', hairColor: '#2A1B12', hairStyle: 'curly' }
+            : makeAppearance(i + 1),
       });
     });
 
@@ -241,7 +281,15 @@ export class FootballEngine {
       });
     });
 
-    this.activePlayerId = 'home-4';
+    if (cp && careerSlotIdx >= 0) {
+      this.careerPlayerId = `home-${careerSlotIdx}`;
+      this.activePlayerId = this.careerPlayerId;
+      this.careerRigKey = `${cp.name}:${cp.number}:${cp.position}:${cp.appearance.skin}:${cp.appearance.hairStyle}:${cp.appearance.hairColor}`;
+    } else {
+      this.careerPlayerId = null;
+      this.activePlayerId = 'home-4';
+      this.careerRigKey = 'quick';
+    }
     this.ball = this.createFreshBall();
     this.shotCharge = 0;
     this.isChargingShot = false;
@@ -395,6 +443,9 @@ export class FootballEngine {
     if (this.ball.pickupCooldown > 0) {
       this.ball.pickupCooldown = Math.max(0, this.ball.pickupCooldown - dt);
     }
+    if (this.lastHomePassTimer > 0) {
+      this.lastHomePassTimer = Math.max(0, this.lastHomePassTimer - dt);
+    }
 
     // Update possession stats
     if (this.ball.ownerId) {
@@ -416,8 +467,10 @@ export class FootballEngine {
   private handleHumanInput(dt: number, input: InputState) {
     let active = this.getActivePlayer();
 
-    // Ensure if a home player owns the ball (except GK auto-pass), we control them
-    if (this.ball.ownerId && this.ball.ownerId.startsWith('home')) {
+    if (this.mode === 'career' && this.careerPlayerId) {
+      this.activePlayerId = this.careerPlayerId;
+      active = this.getActivePlayer();
+    } else if (this.ball.ownerId && this.ball.ownerId.startsWith('home')) {
       const owner = this.players.find((p) => p.id === this.ball.ownerId);
       if (owner && owner.role !== 'GK') {
         this.activePlayerId = owner.id;
@@ -427,12 +480,17 @@ export class FootballEngine {
 
     const activeHasBall = this.ball.ownerId === active.id;
 
-    // Pass / Switch Player (A / Space)
+    // Pass / Switch Player / Call for Pass in Career (A / Space)
     if (input.passJustPressed) {
       if (activeHasBall) {
         this.performPass(active, input.moveX, input.moveY);
         this.isChargingShot = false;
         this.shotCharge = 0;
+      } else if (this.mode === 'career') {
+        const owner = this.ball.ownerId ? this.players.find((p) => p.id === this.ball.ownerId) : null;
+        if (owner && owner.team === 'home' && owner.id !== active.id) {
+          this.passBallToTarget(owner, active);
+        }
       } else {
         this.switchToNearestOutfielder();
       }
@@ -453,7 +511,6 @@ export class FootballEngine {
       this.isChargingShot = false;
       this.shotCharge = 0;
       if (input.shootJustPressed && active.tackleCooldown <= 0 && active.stunTimer <= 0) {
-        // Check if ball is loose right at our feet -> instant volley shot!
         const distToBall = Math.hypot(this.ball.x - active.x, this.ball.y - active.y);
         if (!this.ball.ownerId && distToBall < 44) {
           this.performShot(active, 0.72, input.moveX, input.moveY);
@@ -462,6 +519,17 @@ export class FootballEngine {
         }
       }
     }
+  }
+
+  private passBallToTarget(passer: Player, target: Player) {
+    const leadX = target.x + target.vx * 0.24 - passer.x;
+    const leadY = target.y + target.vy * 0.24 - passer.y;
+    const dist = Math.hypot(leadX, leadY) || 1;
+    const speed = Math.min(760, Math.max(480, dist * 1.7));
+    this.releaseBall(passer, (leadX / dist) * speed, (leadY / dist) * speed, 50);
+    passer.kickTimer = 0.22;
+    soundEngine.playPass();
+    this.spawnRing(this.ball.x, this.ball.y, '#38BDF8');
   }
 
   private switchToNearestOutfielder() {
@@ -507,21 +575,31 @@ export class FootballEngine {
       }
     }
 
+    const passStatBonus =
+      passer.id === this.careerPlayerId && this.config.careerPlayer
+        ? 1 + (this.config.careerPlayer.attributes.passing - 70) * 0.006
+        : 1;
+
     let vx: number;
     let vy: number;
     if (bestTarget) {
       const leadX = bestTarget.x + bestTarget.vx * 0.22 - passer.x;
       const leadY = bestTarget.y + bestTarget.vy * 0.22 - passer.y;
       const dist = Math.hypot(leadX, leadY) || 1;
-      const speed = Math.min(720, Math.max(460, dist * 1.65));
+      const speed = Math.min(760, Math.max(460, dist * 1.65)) * passStatBonus;
       vx = (leadX / dist) * speed;
       vy = (leadY / dist) * speed;
-      if (passer.team === 'home' && bestTarget.role !== 'GK') {
+      if (this.mode !== 'career' && passer.team === 'home' && bestTarget.role !== 'GK') {
         this.activePlayerId = bestTarget.id;
       }
     } else {
-      vx = nx * 560;
-      vy = ny * 560;
+      vx = nx * 560 * passStatBonus;
+      vy = ny * 560 * passStatBonus;
+    }
+
+    if (passer.team === 'home') {
+      this.lastHomePasserId = passer.id;
+      this.lastHomePassTimer = 4.5;
     }
 
     this.releaseBall(passer, vx, vy, 55);
@@ -534,13 +612,11 @@ export class FootballEngine {
     const targetGoalX = shooter.team === 'home' ? PITCH_W + 14 : -14;
     const baseCenterY = PITCH_H / 2;
 
-    // Allow aiming top/bottom corner with stick Y
     const aimOffsetY = Math.abs(aimY) > 0.15 ? aimY * (GOAL_HALF_H - 16) : (Math.random() - 0.5) * 44;
     const dx = targetGoalX - shooter.x;
     const dy = baseCenterY + aimOffsetY - shooter.y;
     const dist = Math.hypot(dx, dy) || 1;
 
-    // Slight blend if shooting backward/sideways deliberately
     let dirX = dx / dist;
     let dirY = dy / dist;
     if (Math.hypot(aimX, aimY) > 0.25 && ((shooter.team === 'home' && aimX < -0.5) || (shooter.team === 'away' && aimX > 0.5))) {
@@ -551,7 +627,12 @@ export class FootballEngine {
       dirY /= l;
     }
 
-    const speed = 640 + power * 430;
+    const shootStatBonus =
+      shooter.id === this.careerPlayerId && this.config.careerPlayer
+        ? 1 + (this.config.careerPlayer.attributes.shooting - 70) * 0.007
+        : 1;
+
+    const speed = (640 + power * 430) * shootStatBonus;
     const loft = 140 + power * 195;
 
     this.releaseBall(shooter, dirX * speed, dirY * speed, loft);
@@ -561,6 +642,11 @@ export class FootballEngine {
 
     if (shooter.team === 'home') this.stats.homeShots++;
     else this.stats.awayShots++;
+
+    if (this.mode === 'career' && shooter.id === this.careerPlayerId) {
+      this.careerPerf.shots++;
+      this.recomputeCareerRating();
+    }
 
     soundEngine.playKick(power);
     this.spawnRing(this.ball.x, this.ball.y, power > 0.75 ? '#FACC15' : '#FFFFFF');
@@ -574,12 +660,17 @@ export class FootballEngine {
     dirX /= len;
     dirY /= len;
 
+    const physBonus =
+      player.id === this.careerPlayerId && this.config.careerPlayer
+        ? 1 + (this.config.careerPlayer.attributes.physical - 70) * 0.006
+        : 1;
+
     player.facingX = dirX;
     player.facingY = dirY;
     player.tackleTimer = 0.26;
     player.tackleCooldown = 0.72;
-    player.vx = dirX * 485;
-    player.vy = dirY * 485;
+    player.vx = dirX * 485 * physBonus;
+    player.vy = dirY * 485 * physBonus;
 
     soundEngine.playTackle();
     this.spawnDust(player.x, player.y, 7);
@@ -653,19 +744,28 @@ export class FootballEngine {
       const moveMag = Math.hypot(moveX, moveY);
       const isMoving = moveMag > 0.08;
 
+      const physBonus =
+        p.id === this.careerPlayerId && this.config.careerPlayer
+          ? 1 + (this.config.careerPlayer.attributes.physical - 70) * 0.01
+          : 1;
+
       if (wantsSprint && isMoving && p.stamina > 6) {
         p.sprinting = true;
-        p.stamina = Math.max(0, p.stamina - dt * 32);
+        p.stamina = Math.max(0, p.stamina - (dt * 32) / physBonus);
         if (Math.random() < dt * 10) {
           this.spawnDust(p.x, p.y + 8, 1);
         }
       } else {
         p.sprinting = false;
-        p.stamina = Math.min(100, p.stamina + dt * (isMoving ? 15 : 28));
+        p.stamina = Math.min(100, p.stamina + dt * (isMoving ? 15 : 28) * physBonus);
       }
 
       const hasBall = this.ball.ownerId === p.id;
-      const baseSpeed = p.team === 'home' ? 245 : 232 * diffMult.speed;
+      const paceBonus =
+        p.id === this.careerPlayerId && this.config.careerPlayer
+          ? 1 + (this.config.careerPlayer.attributes.pace - 70) * 0.008
+          : 1;
+      const baseSpeed = (p.team === 'home' ? 245 : 232 * diffMult.speed) * paceBonus;
       const sprintBonus = p.sprinting ? 1.36 : 1.0;
       const dribblePenalty = hasBall ? 0.9 : 1.0;
       const chargePenalty = p.id === this.activePlayerId && this.isChargingShot ? 0.78 : 1.0;
@@ -880,8 +980,12 @@ export class FootballEngine {
           this.ball.ownerId = tackler.id;
           this.ball.lastTouchTeam = tackler.team;
           this.ball.lastTouchName = tackler.name;
-          if (tackler.team === 'home' && tackler.role !== 'GK') {
+          if (tackler.team === 'home' && tackler.role !== 'GK' && this.mode !== 'career') {
             this.activePlayerId = tackler.id;
+          }
+          if (this.mode === 'career' && tackler.id === this.careerPlayerId) {
+            this.careerPerf.tackles++;
+            this.recomputeCareerRating();
           }
           soundEngine.playPass();
           this.spawnRing(this.ball.x, this.ball.y, '#FACC15');
@@ -890,7 +994,7 @@ export class FootballEngine {
         this.ball.ownerId = tackler.id;
         this.ball.lastTouchTeam = tackler.team;
         this.ball.lastTouchName = tackler.name;
-        if (tackler.team === 'home' && tackler.role !== 'GK') {
+        if (tackler.team === 'home' && tackler.role !== 'GK' && this.mode !== 'career') {
           this.activePlayerId = tackler.id;
         }
       }
@@ -1052,7 +1156,7 @@ export class FootballEngine {
           if (p.role === 'GK') {
             this.gkHoldTimer = 0;
           }
-          if (p.team === 'home' && p.role !== 'GK') {
+          if (p.team === 'home' && p.role !== 'GK' && this.mode !== 'career') {
             this.activePlayerId = p.id;
           }
           break;
@@ -1087,6 +1191,17 @@ export class FootballEngine {
         : undefined;
     const fallbackScorer = this.players.find((p) => p.team === scoringTeam && p.role === 'FWD') ?? this.players[0];
     const scorer = matchedScorer ?? fallbackScorer;
+
+    if (this.mode === 'career' && scoringTeam === 'home') {
+      if (scorer.id === this.careerPlayerId) {
+        this.careerPerf.goals++;
+      } else if (this.lastHomePasserId === this.careerPlayerId && this.lastHomePassTimer > 0) {
+        this.careerPerf.assists++;
+      }
+      this.recomputeCareerRating();
+    } else if (this.mode === 'career') {
+      this.recomputeCareerRating();
+    }
 
     this.celebrationIdx = (this.celebrationIdx + 1) % CELEBRATIONS.length;
     const cel = CELEBRATIONS[this.celebrationIdx];
@@ -1131,14 +1246,14 @@ export class FootballEngine {
             this.ball.lastTouchTeam = b.team;
             this.ball.lastTouchName = b.name;
             a.stunTimer = 0.3;
-            if (b.team === 'home' && b.role !== 'GK') this.activePlayerId = b.id;
+            if (b.team === 'home' && b.role !== 'GK' && this.mode !== 'career') this.activePlayerId = b.id;
             soundEngine.playPass();
           } else if (this.ball.ownerId === b.id && a.team !== b.team && Math.random() < 0.045) {
             this.ball.ownerId = a.id;
             this.ball.lastTouchTeam = a.team;
             this.ball.lastTouchName = a.name;
             b.stunTimer = 0.3;
-            if (a.team === 'home' && a.role !== 'GK') this.activePlayerId = a.id;
+            if (a.team === 'home' && a.role !== 'GK' && this.mode !== 'career') this.activePlayerId = a.id;
             soundEngine.playPass();
           }
         }
@@ -1233,9 +1348,25 @@ export class FootballEngine {
     }
   }
 
+  private recomputeCareerRating() {
+    const winBonus = this.stats.homeGoals > this.stats.awayGoals ? 0.5 : 0;
+    const raw =
+      6.0 +
+      this.careerPerf.goals * 1.25 +
+      this.careerPerf.assists * 0.9 +
+      this.careerPerf.tackles * 0.45 +
+      this.careerPerf.shots * 0.15 +
+      winBonus;
+    this.careerPerf.rating = Math.min(10, Math.max(5.0, Math.round(raw * 10) / 10));
+  }
+
   public getHudSnapshot(input: InputState): HudSnapshot {
     const active = this.getActivePlayer();
+    if (this.mode === 'career') {
+      this.recomputeCareerRating();
+    }
     return {
+      mode: this.mode,
       phase: this.phase,
       timeRemaining: this.timeRemaining,
       homeScore: this.stats.homeGoals,
@@ -1245,6 +1376,7 @@ export class FootballEngine {
       shotCharge: this.isChargingShot ? this.shotCharge : 0,
       activePlayerName: active.name,
       activePlayerStamina: active.stamina,
+      careerPerf: this.mode === 'career' ? { ...this.careerPerf } : null,
       controllerConnected: input.controllerConnected,
       controllerName: input.controllerName,
       inputMode: input.inputMode,

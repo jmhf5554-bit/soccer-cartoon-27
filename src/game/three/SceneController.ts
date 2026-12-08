@@ -204,7 +204,7 @@ export class ThreeSceneController {
   }
 
   public rebuildPlayerRigs(engine: FootballEngine) {
-    const key = `${engine.homeTeam.id}:${engine.awayTeam.id}:${engine.players.length}`;
+    const key = `${engine.homeTeam.id}:${engine.awayTeam.id}:${engine.players.length}:${engine.careerRigKey}`;
     if (key === this.lastTeamKey && this.playerRigs.size === engine.players.length) {
       return;
     }

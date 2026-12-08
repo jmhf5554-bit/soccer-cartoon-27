@@ -39,10 +39,18 @@ export const ScoreboardHUD: React.FC<ScoreboardHUDProps> = ({
     <>
       {/* Top Broadcast Scoreboard */}
       <div className="fixed top-3 inset-x-0 z-10 px-4 flex items-center justify-between pointer-events-none">
-        {/* Left: Active Controller status */}
+        {/* Left: Active Controller status or Career Pro live tracker */}
         <div className="hidden sm:flex items-center gap-2 pointer-events-auto bg-slate-950/85 border border-white/15 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-200">
           <Gamepad2 className={`w-4 h-4 ${hud.controllerConnected ? 'text-emerald-400' : 'text-slate-400'}`} />
-          <span>{hud.controllerConnected ? hud.controllerName : 'Teclado'}</span>
+          {hud.mode === 'career' && hud.careerPerf ? (
+            <span className="tabular-nums">
+              <strong className="text-amber-300">{hud.activePlayerName}</strong> · Nota{' '}
+              <strong className="text-sky-300">{hud.careerPerf.rating.toFixed(1)}</strong> ·{' '}
+              {hud.careerPerf.goals}G {hud.careerPerf.assists}A
+            </span>
+          ) : (
+            <span>{hud.controllerConnected ? hud.controllerName : 'Teclado'}</span>
+          )}
         </div>
 
         {/* Center: Scoreboard */}
@@ -120,7 +128,8 @@ export const ScoreboardHUD: React.FC<ScoreboardHUDProps> = ({
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              <strong className="text-emerald-300">A / Cross</strong> Passar / Trocar
+              <strong className="text-emerald-300">A / Cross</strong>{' '}
+              {hud.mode === 'career' ? 'Pedir Passe / Passar' : 'Passar / Trocar'}
             </span>
             <span aria-hidden="true">·</span>
             <span>
@@ -138,7 +147,8 @@ export const ScoreboardHUD: React.FC<ScoreboardHUDProps> = ({
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              <strong className="text-emerald-300">Espaço</strong> Passar / Trocar
+              <strong className="text-emerald-300">Espaço</strong>{' '}
+              {hud.mode === 'career' ? 'Pedir Passe / Passar' : 'Passar / Trocar'}
             </span>
             <span aria-hidden="true">·</span>
             <span>
