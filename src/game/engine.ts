@@ -799,9 +799,14 @@ export class FootballEngine {
       }
 
       // Check if an opponent is closely pressing -> pass to open teammate forward!
-      const nearestOpp = this.players
-        .filter((o) => o.team !== p.team)
-        .reduce((min, o) => Math.min(min, Math.hypot(o.x - p.x, o.y - p.y)), Infinity);
+      let nearestOpp = Infinity;
+      for (let i = 0; i < this.players.length; i++) {
+        const o = this.players[i];
+        if (o.team !== p.team) {
+          const od = Math.hypot(o.x - p.x, o.y - p.y);
+          if (od < nearestOpp) nearestOpp = od;
+        }
+      }
 
       if (nearestOpp < 78 && Math.random() < 0.08 * diffMult.reaction) {
         this.performPass(p, attackDir, (Math.random() - 0.5) * 0.9);
@@ -899,13 +904,18 @@ export class FootballEngine {
   }
 
   private updateBallPhysics(dt: number, checkGoals: boolean) {
-    // Record motion trail for fast shots
+    // Record motion trail for fast shots without allocating arrays every frame
     const speed = Math.hypot(this.ball.vx, this.ball.vy);
-    if (!this.ball.ownerId && speed > 440) {
+    if (!this.ball.ownerId && speed > 440 && this.ball.trail.length < 6) {
       this.ball.trail.push({ x: this.ball.x, y: this.ball.y, z: this.ball.z, alpha: 0.55 });
     }
-    this.ball.trail.forEach((t) => (t.alpha -= dt * 3.2));
-    this.ball.trail = this.ball.trail.filter((t) => t.alpha > 0.02);
+    for (let i = this.ball.trail.length - 1; i >= 0; i--) {
+      const tr = this.ball.trail[i];
+      tr.alpha -= dt * 3.2;
+      if (tr.alpha <= 0.02) {
+        this.ball.trail.splice(i, 1);
+      }
+    }
 
     if (this.ball.ownerId) {
       const owner = this.players.find((p) => p.id === this.ball.ownerId);
@@ -973,23 +983,19 @@ export class FootballEngine {
       this.spawnDust(this.ball.x, this.ball.y, 3);
     }
 
-    // Goalposts & Endline walls
-    const posts = [
-      { x: 0, y: cy - GOAL_HALF_H },
-      { x: 0, y: cy + GOAL_HALF_H },
-      { x: PITCH_W, y: cy - GOAL_HALF_H },
-      { x: PITCH_W, y: cy + GOAL_HALF_H },
-    ];
-    for (const post of posts) {
-      const dx = this.ball.x - post.x;
-      const dy = this.ball.y - post.y;
+    // Goalposts & Endline walls (no per-frame array allocation)
+    for (let i = 0; i < 4; i++) {
+      const postX = i < 2 ? 0 : PITCH_W;
+      const postY = i % 2 === 0 ? cy - GOAL_HALF_H : cy + GOAL_HALF_H;
+      const dx = this.ball.x - postX;
+      const dy = this.ball.y - postY;
       const dist = Math.hypot(dx, dy);
       const minD = BALL_RADIUS + 6;
       if (dist < minD && dist > 0.001 && this.ball.z < GOAL_HEIGHT) {
         const nx = dx / dist;
         const ny = dy / dist;
-        this.ball.x = post.x + nx * minD;
-        this.ball.y = post.y + ny * minD;
+        this.ball.x = postX + nx * minD;
+        this.ball.y = postY + ny * minD;
         const dot = this.ball.vx * nx + this.ball.vy * ny;
         if (dot < 0) {
           this.ball.vx = (this.ball.vx - 2 * dot * nx) * 0.8;
@@ -1207,8 +1213,13 @@ export class FootballEngine {
   }
 
   private updateParticles(dt: number) {
-    for (const pt of this.particles) {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const pt = this.particles[i];
       pt.life += dt;
+      if (pt.life >= pt.maxLife) {
+        this.particles.splice(i, 1);
+        continue;
+      }
       if (pt.kind === 'ring') {
         pt.size += dt * 115;
         pt.alpha = Math.max(0, 1 - pt.life / pt.maxLife);
@@ -1220,7 +1231,6 @@ export class FootballEngine {
         pt.alpha = Math.max(0, 1 - pt.life / pt.maxLife);
       }
     }
-    this.particles = this.particles.filter((pt) => pt.life < pt.maxLife);
   }
 
   public getHudSnapshot(input: InputState): HudSnapshot {

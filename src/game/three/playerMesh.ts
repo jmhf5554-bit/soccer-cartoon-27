@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BALL_RADIUS, PITCH_H, PITCH_W } from '../engine';
 import { Ball, CelebrationType, HairStyle, Player, TeamPreset } from '../types';
 import { WORLD_SCALE } from './stadium';
-import { createContactShadowTexture, createNameplateTexture, createSoccerBallTexture } from './textures';
+import { createNameplateTexture, createSoccerBallTexture } from './textures';
 
 export interface PlayerRig {
   root: THREE.Group;
@@ -29,32 +29,199 @@ export interface BallRig {
   disposables: Array<{ dispose: () => void }>;
 }
 
-function makePlayerMat(
-  lite: boolean,
-  opts: {
-    color?: THREE.ColorRepresentation;
-    map?: THREE.Texture;
-    emissive?: THREE.ColorRepresentation;
-    emissiveIntensity?: number;
-    roughness?: number;
-    metalness?: number;
-  }
-): THREE.Material {
-  if (lite) {
-    return new THREE.MeshLambertMaterial({
-      color: opts.color ?? 0xffffff,
-      map: opts.map,
-      emissive: opts.emissive,
-      emissiveIntensity: opts.emissiveIntensity,
-    });
-  }
-  return new THREE.MeshStandardMaterial({
+export interface SharedPlayerAssets {
+  shadowGeo: THREE.PlaneGeometry;
+  shadowMat: THREE.MeshBasicMaterial;
+  ringGeo: THREE.RingGeometry;
+  ringMat: THREE.MeshBasicMaterial;
+  shortLegGeo: THREE.CylinderGeometry;
+  sockGeo: THREE.CylinderGeometry;
+  bootGeo: THREE.BoxGeometry;
+  pelvisGeo: THREE.BoxGeometry;
+  torsoGeo: THREE.CylinderGeometry;
+  collarGeo: THREE.TorusGeometry;
+  sleeveGeo: THREE.CylinderGeometry;
+  cuffGeo: THREE.CylinderGeometry;
+  forearmGeo: THREE.CylinderGeometry;
+  handGeo: THREE.SphereGeometry;
+  gkHandGeo: THREE.SphereGeometry;
+  headGeo: THREE.SphereGeometry;
+  earGeo: THREE.SphereGeometry;
+  eyeWhiteGeo: THREE.SphereGeometry;
+  pupilGeo: THREE.SphereGeometry;
+  browGeo: THREE.BoxGeometry;
+  noseGeo: THREE.SphereGeometry;
+  starGeo: THREE.OctahedronGeometry;
+  starMat: THREE.MeshBasicMaterial;
+  coneGeo: THREE.ConeGeometry;
+  coneMat: THREE.MeshBasicMaterial;
+  barBgGeo: THREE.PlaneGeometry;
+  barBgMat: THREE.MeshBasicMaterial;
+  barFillGeo: THREE.PlaneGeometry;
+  curlyPuffGeo: THREE.SphereGeometry;
+  spikeGeo: THREE.ConeGeometry;
+  spikyBaseCapGeo: THREE.SphereGeometry;
+  mohawkRidgeGeo: THREE.BoxGeometry;
+  fadeTopGeo: THREE.CylinderGeometry;
+  shortCapGeo: THREE.SphereGeometry;
+  bootMat: THREE.MeshLambertMaterial;
+  whiteMat: THREE.MeshLambertMaterial;
+  darkMat: THREE.MeshLambertMaterial;
+  disposables: Array<{ dispose: () => void }>;
+}
+
+export function createSharedPlayerAssets(shadowTex: THREE.Texture, lite: boolean): SharedPlayerAssets {
+  const seg = lite ? 6 : 8;
+  const sphereSegW = lite ? 8 : 11;
+  const sphereSegH = lite ? 6 : 9;
+
+  const shadowGeo = new THREE.PlaneGeometry(1.75, 1.75);
+  const shadowMat = new THREE.MeshBasicMaterial({
+    map: shadowTex,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+
+  const ringGeo = new THREE.RingGeometry(0.76, 0.98, lite ? 14 : 20);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: '#FACC15',
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+
+  const shortLegGeo = new THREE.CylinderGeometry(0.16, 0.14, 0.26, seg);
+  const sockGeo = new THREE.CylinderGeometry(0.11, 0.095, 0.36, seg);
+  const bootGeo = new THREE.BoxGeometry(0.24, 0.16, 0.38);
+  const pelvisGeo = new THREE.BoxGeometry(0.76, 0.28, 0.44);
+  const torsoGeo = new THREE.CylinderGeometry(0.36, 0.4, 0.76, seg);
+  const collarGeo = new THREE.TorusGeometry(0.21, 0.055, 5, lite ? 8 : 12);
+
+  const sleeveGeo = new THREE.CylinderGeometry(0.13, 0.12, 0.24, seg);
+  const cuffGeo = new THREE.CylinderGeometry(0.125, 0.125, 0.05, seg);
+  const forearmGeo = new THREE.CylinderGeometry(0.095, 0.085, 0.34, seg);
+  const handGeo = new THREE.SphereGeometry(0.11, 5, 4);
+  const gkHandGeo = new THREE.SphereGeometry(0.16, 5, 4);
+
+  const headGeo = new THREE.SphereGeometry(0.54, sphereSegW, sphereSegH);
+  const earGeo = new THREE.SphereGeometry(0.11, 5, 4);
+  const eyeWhiteGeo = new THREE.SphereGeometry(0.11, 5, 4);
+  const pupilGeo = new THREE.SphereGeometry(0.068, 5, 4);
+  const browGeo = new THREE.BoxGeometry(0.19, 0.055, 0.06);
+  const noseGeo = new THREE.SphereGeometry(0.055, 5, 4);
+
+  const starGeo = new THREE.OctahedronGeometry(0.12, 0);
+  const starMat = new THREE.MeshBasicMaterial({ color: '#FACC15' });
+
+  const coneGeo = new THREE.ConeGeometry(0.26, 0.42, 4);
+  const coneMat = new THREE.MeshBasicMaterial({ color: '#FACC15' });
+
+  const barBgGeo = new THREE.PlaneGeometry(1.5, 0.22);
+  const barBgMat = new THREE.MeshBasicMaterial({ color: '#0F172A', side: THREE.DoubleSide });
+  const barFillGeo = new THREE.PlaneGeometry(1.42, 0.14);
+
+  const curlyPuffGeo = new THREE.SphereGeometry(0.24, lite ? 5 : 7, lite ? 4 : 6);
+  const spikeGeo = new THREE.ConeGeometry(0.17, 0.42, 4);
+  const spikyBaseCapGeo = new THREE.SphereGeometry(0.53, lite ? 8 : 11, 5, 0, Math.PI * 2, 0, Math.PI * 0.55);
+  const mohawkRidgeGeo = new THREE.BoxGeometry(0.18, 0.38, 0.72);
+  const fadeTopGeo = new THREE.CylinderGeometry(0.42, 0.48, 0.28, lite ? 6 : 10);
+  const shortCapGeo = new THREE.SphereGeometry(0.56, lite ? 8 : 11, 6, 0, Math.PI * 2, 0, Math.PI * 0.56);
+
+  const bootMat = new THREE.MeshLambertMaterial({ color: '#181826' });
+  const whiteMat = new THREE.MeshLambertMaterial({ color: '#FFFFFF' });
+  const darkMat = new THREE.MeshLambertMaterial({ color: '#181826' });
+
+  const disposables: Array<{ dispose: () => void }> = [
+    shadowGeo,
+    shadowMat,
+    ringGeo,
+    ringMat,
+    shortLegGeo,
+    sockGeo,
+    bootGeo,
+    pelvisGeo,
+    torsoGeo,
+    collarGeo,
+    sleeveGeo,
+    cuffGeo,
+    forearmGeo,
+    handGeo,
+    gkHandGeo,
+    headGeo,
+    earGeo,
+    eyeWhiteGeo,
+    pupilGeo,
+    browGeo,
+    noseGeo,
+    starGeo,
+    starMat,
+    coneGeo,
+    coneMat,
+    barBgGeo,
+    barBgMat,
+    barFillGeo,
+    curlyPuffGeo,
+    spikeGeo,
+    spikyBaseCapGeo,
+    mohawkRidgeGeo,
+    fadeTopGeo,
+    shortCapGeo,
+    bootMat,
+    whiteMat,
+    darkMat,
+  ];
+
+  return {
+    shadowGeo,
+    shadowMat,
+    ringGeo,
+    ringMat,
+    shortLegGeo,
+    sockGeo,
+    bootGeo,
+    pelvisGeo,
+    torsoGeo,
+    collarGeo,
+    sleeveGeo,
+    cuffGeo,
+    forearmGeo,
+    handGeo,
+    gkHandGeo,
+    headGeo,
+    earGeo,
+    eyeWhiteGeo,
+    pupilGeo,
+    browGeo,
+    noseGeo,
+    starGeo,
+    starMat,
+    coneGeo,
+    coneMat,
+    barBgGeo,
+    barBgMat,
+    barFillGeo,
+    curlyPuffGeo,
+    spikeGeo,
+    spikyBaseCapGeo,
+    mohawkRidgeGeo,
+    fadeTopGeo,
+    shortCapGeo,
+    bootMat,
+    whiteMat,
+    darkMat,
+    disposables,
+  };
+}
+
+function makeLambert(opts: { color?: THREE.ColorRepresentation; map?: THREE.Texture }): THREE.MeshLambertMaterial {
+  return new THREE.MeshLambertMaterial({
     color: opts.color ?? 0xffffff,
     map: opts.map,
-    emissive: opts.emissive,
-    emissiveIntensity: opts.emissiveIntensity,
-    roughness: opts.roughness ?? 0.6,
-    metalness: opts.metalness ?? 0.0,
   });
 }
 
@@ -78,9 +245,8 @@ function createJerseyNumberTexture(num: number, bg: string, fg: string): THREE.C
 export function buildPlayerRig(
   player: Player,
   team: TeamPreset,
-  shadowTex: THREE.Texture,
-  enableShadows: boolean,
-  lite = true
+  assets: SharedPlayerAssets,
+  enableShadows: boolean
 ): PlayerRig {
   const disposables: Array<{ dispose: () => void }> = [];
   const root = new THREE.Group();
@@ -88,21 +254,15 @@ export function buildPlayerRig(
   const isGK = player.role === 'GK';
   const jerseyHex = isGK ? team.gkPrimary : team.primary;
   const collarHex = isGK ? team.gkSecondary : team.secondary;
-  const seg = lite ? 8 : 12;
-  const sphereSegW = lite ? 10 : 16;
-  const sphereSegH = lite ? 8 : 14;
 
   const jerseyTex = createJerseyNumberTexture(player.number, jerseyHex, collarHex);
-  const jerseyMat = makePlayerMat(lite, { map: jerseyTex, roughness: 0.65 });
-  const jerseySolidMat = makePlayerMat(lite, { color: jerseyHex, roughness: 0.65 });
-  const collarMat = makePlayerMat(lite, { color: collarHex, roughness: 0.5 });
-  const shortsMat = makePlayerMat(lite, { color: team.shorts, roughness: 0.72 });
-  const socksMat = makePlayerMat(lite, { color: team.socks, roughness: 0.68 });
-  const bootMat = makePlayerMat(lite, { color: '#181826', roughness: 0.35 });
-  const skinMat = makePlayerMat(lite, { color: player.appearance.skin, roughness: 0.55 });
-  const hairMat = makePlayerMat(lite, { color: player.appearance.hairColor, roughness: 0.8 });
-  const whiteMat = makePlayerMat(lite, { color: '#FFFFFF', roughness: 0.25 });
-  const darkMat = makePlayerMat(lite, { color: '#181826', roughness: 0.2 });
+  const jerseyMat = makeLambert({ map: jerseyTex });
+  const jerseySolidMat = makeLambert({ color: jerseyHex });
+  const collarMat = makeLambert({ color: collarHex });
+  const shortsMat = makeLambert({ color: team.shorts });
+  const socksMat = makeLambert({ color: team.socks });
+  const skinMat = makeLambert({ color: player.appearance.skin });
+  const hairMat = makeLambert({ color: player.appearance.hairColor });
 
   disposables.push(
     jerseyTex,
@@ -111,45 +271,22 @@ export function buildPlayerRig(
     collarMat,
     shortsMat,
     socksMat,
-    bootMat,
     skinMat,
-    hairMat,
-    whiteMat,
-    darkMat
+    hairMat
   );
 
-  // Contact shadow disc (gives crisp grounding even with shadowMap off!)
-  const shadowGeo = new THREE.PlaneGeometry(1.75, 1.75);
-  const shadowMat = new THREE.MeshBasicMaterial({
-    map: shadowTex,
-    transparent: true,
-    opacity: 0.72,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
-  const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+  // Contact shadow disc
+  const shadow = new THREE.Mesh(assets.shadowGeo, assets.shadowMat);
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.02;
   root.add(shadow);
-  disposables.push(shadowGeo, shadowMat);
 
   // Active player turf ring
-  const ringGeo = new THREE.RingGeometry(0.76, 0.98, lite ? 18 : 28);
-  const ringMat = new THREE.MeshBasicMaterial({
-    color: '#FACC15',
-    side: THREE.DoubleSide,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
-  const activeRing = new THREE.Mesh(ringGeo, ringMat);
+  const activeRing = new THREE.Mesh(assets.ringGeo, assets.ringMat);
   activeRing.rotation.x = -Math.PI / 2;
   activeRing.position.y = 0.035;
   activeRing.visible = false;
   root.add(activeRing);
-  disposables.push(ringGeo, ringMat);
 
   const bodyPivot = new THREE.Group();
   root.add(bodyPivot);
@@ -159,25 +296,21 @@ export function buildPlayerRig(
     const legPivot = new THREE.Group();
     legPivot.position.set(offsetX, 0.72, 0);
 
-    const shortLegGeo = new THREE.CylinderGeometry(0.16, 0.14, 0.26, seg);
-    const shortLeg = new THREE.Mesh(shortLegGeo, shortsMat);
+    const shortLeg = new THREE.Mesh(assets.shortLegGeo, shortsMat);
     shortLeg.position.y = -0.12;
     shortLeg.castShadow = enableShadows;
     legPivot.add(shortLeg);
 
-    const sockGeo = new THREE.CylinderGeometry(0.11, 0.095, 0.36, seg);
-    const sock = new THREE.Mesh(sockGeo, socksMat);
+    const sock = new THREE.Mesh(assets.sockGeo, socksMat);
     sock.position.y = -0.4;
     sock.castShadow = enableShadows;
     legPivot.add(sock);
 
-    const bootGeo = new THREE.BoxGeometry(0.24, 0.16, 0.38);
-    const boot = new THREE.Mesh(bootGeo, bootMat);
+    const boot = new THREE.Mesh(assets.bootGeo, assets.bootMat);
     boot.position.set(0, -0.63, 0.06);
     boot.castShadow = enableShadows;
     legPivot.add(boot);
 
-    disposables.push(shortLegGeo, sockGeo, bootGeo);
     return legPivot;
   };
 
@@ -186,58 +319,48 @@ export function buildPlayerRig(
   bodyPivot.add(leftLegPivot, rightLegPivot);
 
   // --- SHORTS PELVIS ---
-  const pelvisGeo = new THREE.BoxGeometry(0.76, 0.28, 0.44);
-  const pelvis = new THREE.Mesh(pelvisGeo, shortsMat);
+  const pelvis = new THREE.Mesh(assets.pelvisGeo, shortsMat);
   pelvis.position.y = 0.78;
   pelvis.castShadow = enableShadows;
   bodyPivot.add(pelvis);
-  disposables.push(pelvisGeo);
 
   // --- TORSO JERSEY ---
-  const torsoGeo = new THREE.CylinderGeometry(0.36, 0.4, 0.76, seg);
-  const torso = new THREE.Mesh(torsoGeo, jerseyMat);
+  const torso = new THREE.Mesh(assets.torsoGeo, jerseyMat);
   torso.position.y = 1.24;
   torso.rotation.y = -Math.PI / 2;
   torso.castShadow = enableShadows;
   bodyPivot.add(torso);
 
-  const collarGeo = new THREE.TorusGeometry(0.21, 0.055, 6, lite ? 10 : 16);
-  const collar = new THREE.Mesh(collarGeo, collarMat);
+  const collar = new THREE.Mesh(assets.collarGeo, collarMat);
   collar.rotation.x = Math.PI / 2;
   collar.position.y = 1.62;
   bodyPivot.add(collar);
-  disposables.push(torsoGeo, collarGeo);
 
   // --- ARMS ---
   const buildArm = (side: -1 | 1) => {
     const armPivot = new THREE.Group();
     armPivot.position.set(side * 0.46, 1.5, 0);
 
-    const sleeveGeo = new THREE.CylinderGeometry(0.13, 0.12, 0.24, seg);
-    const sleeve = new THREE.Mesh(sleeveGeo, jerseySolidMat);
+    const sleeve = new THREE.Mesh(assets.sleeveGeo, jerseySolidMat);
     sleeve.position.y = -0.08;
     sleeve.rotation.z = side * 0.18;
     sleeve.castShadow = enableShadows;
     armPivot.add(sleeve);
 
-    const cuffGeo = new THREE.CylinderGeometry(0.125, 0.125, 0.05, seg);
-    const cuff = new THREE.Mesh(cuffGeo, collarMat);
+    const cuff = new THREE.Mesh(assets.cuffGeo, collarMat);
     cuff.position.y = -0.2;
     cuff.rotation.z = side * 0.18;
     armPivot.add(cuff);
 
-    const forearmGeo = new THREE.CylinderGeometry(0.095, 0.085, 0.34, seg);
-    const forearm = new THREE.Mesh(forearmGeo, skinMat);
+    const forearm = new THREE.Mesh(assets.forearmGeo, skinMat);
     forearm.position.set(side * 0.04, -0.36, 0);
     forearm.castShadow = enableShadows;
     armPivot.add(forearm);
 
-    const handGeo = new THREE.SphereGeometry(isGK ? 0.16 : 0.11, 6, 6);
-    const hand = new THREE.Mesh(handGeo, isGK ? whiteMat : skinMat);
+    const hand = new THREE.Mesh(isGK ? assets.gkHandGeo : assets.handGeo, isGK ? assets.whiteMat : skinMat);
     hand.position.set(side * 0.06, -0.54, 0);
     armPivot.add(hand);
 
-    disposables.push(sleeveGeo, cuffGeo, forearmGeo, handGeo);
     return armPivot;
   };
 
@@ -250,74 +373,56 @@ export function buildPlayerRig(
   headGroup.position.set(0, 2.15, 0);
   bodyPivot.add(headGroup);
 
-  const headGeo = new THREE.SphereGeometry(0.54, sphereSegW, sphereSegH);
-  const headMesh = new THREE.Mesh(headGeo, skinMat);
+  const headMesh = new THREE.Mesh(assets.headGeo, skinMat);
   headMesh.scale.set(1.0, 1.04, 0.96);
   headMesh.castShadow = enableShadows;
   headGroup.add(headMesh);
-  disposables.push(headGeo);
 
-  const earGeo = new THREE.SphereGeometry(0.11, 6, 5);
-  [-1, 1].forEach((side) => {
-    const ear = new THREE.Mesh(earGeo, skinMat);
+  for (let sIdx = 0; sIdx < 2; sIdx++) {
+    const side = sIdx === 0 ? -1 : 1;
+    const ear = new THREE.Mesh(assets.earGeo, skinMat);
     ear.position.set(side * 0.52, -0.02, 0);
     headGroup.add(ear);
-  });
-  disposables.push(earGeo);
 
-  const eyeWhiteGeo = new THREE.SphereGeometry(0.11, 6, 6);
-  const pupilGeo = new THREE.SphereGeometry(0.068, 6, 6);
-  const browGeo = new THREE.BoxGeometry(0.19, 0.055, 0.06);
-  disposables.push(eyeWhiteGeo, pupilGeo, browGeo);
-
-  [-1, 1].forEach((side) => {
-    const ew = new THREE.Mesh(eyeWhiteGeo, whiteMat);
+    const ew = new THREE.Mesh(assets.eyeWhiteGeo, assets.whiteMat);
     ew.scale.set(0.9, 1.15, 0.6);
     ew.position.set(side * 0.17, 0.04, 0.46);
     headGroup.add(ew);
 
-    const pupil = new THREE.Mesh(pupilGeo, darkMat);
+    const pupil = new THREE.Mesh(assets.pupilGeo, assets.darkMat);
     pupil.position.set(side * 0.16, 0.03, 0.51);
     headGroup.add(pupil);
 
-    const brow = new THREE.Mesh(browGeo, hairMat);
+    const brow = new THREE.Mesh(assets.browGeo, hairMat);
     brow.position.set(side * 0.18, 0.2, 0.48);
     brow.rotation.z = side * -0.1;
     headGroup.add(brow);
-  });
+  }
 
-  const noseGeo = new THREE.SphereGeometry(0.055, 6, 5);
-  const nose = new THREE.Mesh(noseGeo, skinMat);
+  const nose = new THREE.Mesh(assets.noseGeo, skinMat);
   nose.position.set(0, -0.06, 0.53);
   headGroup.add(nose);
-  disposables.push(noseGeo);
 
-  build3DHair(headGroup, player.appearance.hairStyle, hairMat, enableShadows, lite, disposables);
+  build3DHair(headGroup, player.appearance.hairStyle, hairMat, assets);
 
-  // Stun stars
+  // Stun stars (unlit, no shadows)
   const stunGroup = new THREE.Group();
   stunGroup.position.set(0, 2.95, 0);
   stunGroup.visible = false;
-  const starGeo = new THREE.OctahedronGeometry(0.12, 0);
-  const starMat = makePlayerMat(lite, { color: '#FACC15', emissive: '#F59E0B', emissiveIntensity: 0.7 });
   for (let i = 0; i < 3; i++) {
     const a = (i * Math.PI * 2) / 3;
-    const star = new THREE.Mesh(starGeo, starMat);
+    const star = new THREE.Mesh(assets.starGeo, assets.starMat);
     star.position.set(Math.cos(a) * 0.45, 0, Math.sin(a) * 0.45);
     stunGroup.add(star);
   }
   root.add(stunGroup);
-  disposables.push(starGeo, starMat);
 
   // Floating Active Yellow Indicator Cone
-  const coneGeo = new THREE.ConeGeometry(0.26, 0.42, 4);
-  const coneMat = makePlayerMat(lite, { color: '#FACC15', emissive: '#EAB308', emissiveIntensity: 0.35 });
-  const activeCone = new THREE.Mesh(coneGeo, coneMat);
+  const activeCone = new THREE.Mesh(assets.coneGeo, assets.coneMat);
   activeCone.rotation.x = Math.PI;
   activeCone.position.set(0, 3.35, 0);
   activeCone.visible = false;
   root.add(activeCone);
-  disposables.push(coneGeo, coneMat);
 
   // Nameplate Sprite
   const nameTex = createNameplateTexture(player.name, false);
@@ -334,19 +439,16 @@ export function buildPlayerRig(
   chargeBarGroup.position.set(0, 3.72, 0);
   chargeBarGroup.visible = false;
 
-  const barBgGeo = new THREE.PlaneGeometry(1.5, 0.22);
-  const barBgMat = new THREE.MeshBasicMaterial({ color: '#0F172A', side: THREE.DoubleSide });
-  const barBg = new THREE.Mesh(barBgGeo, barBgMat);
+  const barBg = new THREE.Mesh(assets.barBgGeo, assets.barBgMat);
   chargeBarGroup.add(barBg);
 
-  const barFillGeo = new THREE.PlaneGeometry(1.42, 0.14);
   const barFillMat = new THREE.MeshBasicMaterial({ color: '#22C55E', side: THREE.DoubleSide });
-  const chargeFill = new THREE.Mesh(barFillGeo, barFillMat);
+  const chargeFill = new THREE.Mesh(assets.barFillGeo, barFillMat);
   chargeFill.position.z = 0.01;
   chargeBarGroup.add(chargeFill);
 
   root.add(chargeBarGroup);
-  disposables.push(barBgGeo, barBgMat, barFillGeo, barFillMat);
+  disposables.push(barFillMat);
 
   return {
     root,
@@ -370,12 +472,9 @@ function build3DHair(
   headGroup: THREE.Group,
   style: HairStyle,
   hairMat: THREE.Material,
-  enableShadows: boolean,
-  lite: boolean,
-  disposables: Array<{ dispose: () => void }>
+  assets: SharedPlayerAssets
 ) {
   if (style === 'curly') {
-    const puffGeo = new THREE.SphereGeometry(0.24, lite ? 6 : 10, lite ? 5 : 8);
     const offsets: Array<[number, number, number]> = [
       [0, 0.52, -0.05],
       [-0.25, 0.45, 0.05],
@@ -385,17 +484,14 @@ function build3DHair(
       [0, 0.38, -0.35],
       [0, 0.46, 0.24],
     ];
-    offsets.forEach(([x, y, z]) => {
-      const m = new THREE.Mesh(puffGeo, hairMat);
+    for (let i = 0; i < offsets.length; i++) {
+      const [x, y, z] = offsets[i];
+      const m = new THREE.Mesh(assets.curlyPuffGeo, hairMat);
       m.position.set(x, y, z);
-      m.castShadow = enableShadows;
       headGroup.add(m);
-    });
-    disposables.push(puffGeo);
+    }
   } else if (style === 'spiky') {
-    const spikeGeo = new THREE.ConeGeometry(0.17, 0.42, 5);
-    const baseCapGeo = new THREE.SphereGeometry(0.53, lite ? 10 : 14, 7, 0, Math.PI * 2, 0, Math.PI * 0.55);
-    const cap = new THREE.Mesh(baseCapGeo, hairMat);
+    const cap = new THREE.Mesh(assets.spikyBaseCapGeo, hairMat);
     cap.position.y = 0.05;
     headGroup.add(cap);
 
@@ -405,51 +501,46 @@ function build3DHair(
       [0.22, 0.58, 0.12, 0.35, -0.35],
       [0, 0.58, -0.22, -0.35, 0],
     ];
-    spikes.forEach(([x, y, z, rx, rz]) => {
-      const s = new THREE.Mesh(spikeGeo, hairMat);
+    for (let i = 0; i < spikes.length; i++) {
+      const [x, y, z, rx, rz] = spikes[i];
+      const s = new THREE.Mesh(assets.spikeGeo, hairMat);
       s.position.set(x, y, z);
       s.rotation.set(rx, 0, rz);
-      s.castShadow = enableShadows;
       headGroup.add(s);
-    });
-    disposables.push(spikeGeo, baseCapGeo);
+    }
   } else if (style === 'mohawk') {
-    const ridgeGeo = new THREE.BoxGeometry(0.18, 0.38, 0.72);
-    const ridge = new THREE.Mesh(ridgeGeo, hairMat);
+    const ridge = new THREE.Mesh(assets.mohawkRidgeGeo, hairMat);
     ridge.position.set(0, 0.55, -0.05);
-    ridge.castShadow = enableShadows;
     headGroup.add(ridge);
-    disposables.push(ridgeGeo);
   } else if (style === 'fade') {
-    const topGeo = new THREE.CylinderGeometry(0.42, 0.48, 0.28, lite ? 8 : 14);
-    const top = new THREE.Mesh(topGeo, hairMat);
+    const top = new THREE.Mesh(assets.fadeTopGeo, hairMat);
     top.position.set(0, 0.46, -0.02);
-    top.castShadow = enableShadows;
     headGroup.add(top);
-    disposables.push(topGeo);
   } else {
-    const capGeo = new THREE.SphereGeometry(0.56, lite ? 10 : 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.56);
-    const cap = new THREE.Mesh(capGeo, hairMat);
+    const cap = new THREE.Mesh(assets.shortCapGeo, hairMat);
     cap.position.set(0, 0.04, -0.03);
     cap.rotation.x = -0.18;
     headGroup.add(cap);
-    disposables.push(capGeo);
   }
 }
 
-export function buildBallRig(maxAnisotropy: number, enableShadows: boolean, lite = true): BallRig {
+export function buildBallRig(
+  shadowTex: THREE.Texture,
+  maxAnisotropy: number,
+  enableShadows: boolean,
+  lite = true
+): BallRig {
   const disposables: Array<{ dispose: () => void }> = [];
   const root = new THREE.Group();
 
   const ballRadius = BALL_RADIUS * WORLD_SCALE;
   const ballTex = createSoccerBallTexture(maxAnisotropy, lite);
-  const ballGeo = new THREE.SphereGeometry(ballRadius, lite ? 14 : 24, lite ? 12 : 20);
-  const ballMat = makePlayerMat(lite, { map: ballTex, roughness: 0.35, metalness: 0.05 });
+  const ballGeo = new THREE.SphereGeometry(ballRadius, lite ? 10 : 14, lite ? 8 : 12);
+  const ballMat = makeLambert({ map: ballTex });
   const mesh = new THREE.Mesh(ballGeo, ballMat);
   mesh.castShadow = enableShadows;
   root.add(mesh);
 
-  const shadowTex = createContactShadowTexture();
   const shadowGeo = new THREE.PlaneGeometry(1.45, 1.45);
   const shadowMat = new THREE.MeshBasicMaterial({
     map: shadowTex,
@@ -466,7 +557,7 @@ export function buildBallRig(maxAnisotropy: number, enableShadows: boolean, lite
   root.add(shadow);
 
   const trailMeshes: THREE.Mesh[] = [];
-  const trailGeo = new THREE.SphereGeometry(ballRadius * 0.65, 6, 6);
+  const trailGeo = new THREE.SphereGeometry(ballRadius * 0.65, 5, 4);
   const trailMat = new THREE.MeshBasicMaterial({
     color: '#FEF08A',
     transparent: true,
@@ -478,12 +569,15 @@ export function buildBallRig(maxAnisotropy: number, enableShadows: boolean, lite
     trailMeshes.push(tm);
   }
 
-  disposables.push(ballTex, ballGeo, ballMat, shadowTex, shadowGeo, shadowMat, trailGeo, trailMat);
+  disposables.push(ballTex, ballGeo, ballMat, shadowGeo, shadowMat, trailGeo, trailMat);
   return { root, mesh, shadow, trailMeshes, disposables };
 }
 
 const _rollAxis = new THREE.Vector3();
 const _rollQuat = new THREE.Quaternion();
+const _chargeGreen = new THREE.Color('#22C55E');
+const _chargeYellow = new THREE.Color('#FACC15');
+const _chargeRed = new THREE.Color('#EF4444');
 
 export interface CelebrationState {
   active: boolean;
@@ -607,7 +701,6 @@ export function syncPlayerRig(
         }
       }
     } else if (p.team === cel.winningTeam) {
-      // Teammates jump & cheer!
       const hop = Math.abs(Math.sin(time * 9 + p.number)) * 0.42;
       rig.bodyPivot.position.y = hop;
       rig.bodyPivot.rotation.x = 0;
@@ -619,7 +712,6 @@ export function syncPlayerRig(
       rig.leftArmPivot.rotation.z = -0.28;
       rig.rightArmPivot.rotation.z = 0.28;
     } else {
-      // Conceding opponents slump heads
       rig.bodyPivot.position.y = 0;
       rig.bodyPivot.rotation.x = 0.16;
       rig.bodyPivot.rotation.z = 0;
@@ -675,7 +767,7 @@ export function syncPlayerRig(
     rig.chargeFill.scale.x = Math.max(0.05, shotCharge);
     rig.chargeFill.position.x = -0.71 * (1 - rig.chargeFill.scale.x);
     const fillMat = rig.chargeFill.material as THREE.MeshBasicMaterial;
-    fillMat.color.set(shotCharge > 0.78 ? '#EF4444' : shotCharge > 0.45 ? '#FACC15' : '#22C55E');
+    fillMat.color.copy(shotCharge > 0.78 ? _chargeRed : shotCharge > 0.45 ? _chargeYellow : _chargeGreen);
   } else {
     rig.chargeBarGroup.visible = false;
   }
