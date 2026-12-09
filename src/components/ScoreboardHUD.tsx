@@ -1,6 +1,6 @@
 import React from 'react';
 import { Camera, Gamepad2, Pause, Volume2, VolumeX } from 'lucide-react';
-import { CameraPreset } from '../game/three/SceneController';
+import { CameraPreset } from '../game/renderer2d';
 import { HudSnapshot, TeamPreset } from '../game/types';
 
 interface ScoreboardHUDProps {
@@ -94,7 +94,7 @@ export const ScoreboardHUD: React.FC<ScoreboardHUDProps> = ({
           <button
             type="button"
             onClick={onCycleCamera}
-            title="Alternar Câmera 3D"
+            title="Alternar Câmera"
             className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-950/85 hover:bg-slate-900 border border-white/15 text-xs font-bold text-white transition-colors cursor-pointer whitespace-nowrap"
           >
             <Camera className="w-3.5 h-3.5 text-sky-300" />

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Gamepad2, Keyboard, Play, Trophy, UserCheck, Volume2, VolumeX } from 'lucide-react';
-import { QualityPreset } from '../game/three/SceneController';
+import { QualityPreset } from '../game/renderer2d';
 import {
   CareerAttributes,
   CareerPosition,
@@ -397,12 +397,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 </div>
               </div>
 
-              {/* 3D Performance Mode */}
+              {/* 2D Graphics Quality Mode */}
               <div className="rounded-2xl bg-slate-900/65 border border-white/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <span className="block text-xs font-bold text-slate-200">Desempenho 3D</span>
+                  <span className="block text-xs font-bold text-slate-200">Desempenho Gráfico 2D</span>
                   <span className="text-[11px] text-slate-400">
-                    Modo Leve reduz sombras e resolução para rodar liso em PC fraco
+                    Modo Leve otimiza resolução e torcida para rodar liso em PC fraco
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2 shrink-0">

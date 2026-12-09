@@ -12,7 +12,7 @@ import {
 } from './game/career';
 import { FootballEngine } from './game/engine';
 import { InputManager } from './game/input';
-import { CameraPreset, QualityPreset, ThreeSceneController } from './game/three/SceneController';
+import { CameraPreset, QualityPreset, Renderer2D } from './game/renderer2d';
 import {
   CareerAttributes,
   CareerPosition,
@@ -54,8 +54,8 @@ function buildCareerMatchConfig(save: CareerSave, baseConfig: MatchConfig): Matc
 }
 
 export default function App() {
-  const mountRef = useRef<HTMLDivElement | null>(null);
-  const sceneCtrlRef = useRef<ThreeSceneController | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rendererRef = useRef<Renderer2D | null>(null);
   const engineRef = useRef<FootballEngine | null>(null);
   const inputRef = useRef<InputManager | null>(null);
 
@@ -66,7 +66,6 @@ export default function App() {
     inputRef.current = new InputManager();
   }
 
-  const [webglError, setWebglError] = useState(false);
   const [quality, setQuality] = useState<QualityPreset>('lite');
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('broadcast');
   const cameraPresetRef = useRef<CameraPreset>('broadcast');
@@ -148,6 +147,9 @@ export default function App() {
 
   const handleChangeQuality = useCallback((next: QualityPreset) => {
     setQuality(next);
+    if (rendererRef.current) {
+      rendererRef.current.setQuality(next);
+    }
     soundEngine.playUiTick();
   }, []);
 
@@ -272,8 +274,8 @@ export default function App() {
   const handleCycleCamera = useCallback(() => {
     setCameraPreset((prev) => {
       const next = CAMERA_ORDER[(CAMERA_ORDER.indexOf(prev) + 1) % CAMERA_ORDER.length];
-      if (sceneCtrlRef.current) {
-        sceneCtrlRef.current.cameraPreset = next;
+      if (rendererRef.current) {
+        rendererRef.current.cameraPreset = next;
       }
       soundEngine.playUiTick();
       return next;
@@ -281,23 +283,17 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const container = mountRef.current;
+    const canvas = canvasRef.current;
     const engine = engineRef.current!;
     const inputManager = inputRef.current!;
-    if (!container) return;
+    if (!canvas) return;
 
-    let ctrl: ThreeSceneController;
-    try {
-      ctrl = new ThreeSceneController(container, engine, quality, () => setWebglError(true));
-      ctrl.cameraPreset = cameraPresetRef.current;
-      sceneCtrlRef.current = ctrl;
-    } catch {
-      setWebglError(true);
-      return;
-    }
+    const renderer = new Renderer2D(canvas, quality);
+    renderer.cameraPreset = cameraPresetRef.current;
+    rendererRef.current = renderer;
 
     const handleResize = () => {
-      ctrl.resize(window.innerWidth, window.innerHeight);
+      renderer.resize(window.innerWidth, window.innerHeight);
     };
     window.addEventListener('resize', handleResize);
 
@@ -389,7 +385,7 @@ export default function App() {
       }
 
       engine.step(dt, input);
-      ctrl.updateAndRender(engine, dt);
+      renderer.render(engine, dt);
 
       hudSyncAccum += dt;
       const discreteChanged =
@@ -407,11 +403,7 @@ export default function App() {
         setHud(engine.getHudSnapshot(input));
       }
 
-      if (ctrl.isSoftwareGl) {
-        frameId = ctrl.afterSoftwareDraw(tick);
-      } else {
-        frameId = requestAnimationFrame(tick);
-      }
+      frameId = requestAnimationFrame(tick);
       return frameId;
     };
 
@@ -420,12 +412,11 @@ export default function App() {
     return () => {
       disposed = true;
       cancelAnimationFrame(frameId);
-      clearTimeout(frameId);
       window.removeEventListener('resize', handleResize);
-      ctrl.dispose();
-      sceneCtrlRef.current = null;
+      renderer.dispose();
+      rendererRef.current = null;
     };
-  }, [quality]);
+  }, []);
 
   useEffect(() => {
     const inputManager = inputRef.current;
@@ -439,20 +430,9 @@ export default function App() {
   const canPlayNextRound = Boolean(careerSave && careerSave.round <= TOTAL_SEASON_ROUNDS);
 
   return (
-    <main className="relative w-screen h-screen overflow-hidden bg-[#1D5CA8]">
-      {/* Isolated WebGL mount container */}
-      <div ref={mountRef} className="w-full h-full" />
-
-      {webglError && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D2137] p-6 text-center">
-          <div className="max-w-md rounded-3xl bg-slate-900 border border-white/15 p-6">
-            <h2 className="font-display font-extrabold text-xl text-white">WebGL indisponível</h2>
-            <p className="text-sm text-slate-300 mt-2">
-              Seu navegador bloqueou ou perdeu o contexto 3D. Recarregue a página para iniciar o estádio 3D novamente.
-            </p>
-          </div>
-        </div>
-      )}
+    <main className="relative w-screen h-screen overflow-hidden bg-[#1E542B]">
+      {/* 2D Cartoon Pitch Canvas */}
+      <canvas ref={canvasRef} className="block w-full h-full" />
 
       {hud.phase === 'TITLE' && (
         <TitleScreen

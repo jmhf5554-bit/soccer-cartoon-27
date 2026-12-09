@@ -7,7 +7,7 @@ import {
   computeOvr,
   sortStandings,
 } from '../game/career';
-import { QualityPreset } from '../game/three/SceneController';
+import { QualityPreset } from '../game/renderer2d';
 import {
   CareerAttributes,
   CareerPosition,
